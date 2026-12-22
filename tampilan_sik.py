@@ -2,9 +2,10 @@
 import configparser
 import os
 
-from qgis.PyQt.QtCore import QEvent, Qt
+from qgis.PyQt.QtCore import QEvent, QSize, Qt
 from qgis.PyQt.QtGui import QFontDatabase, QIcon
 from qgis.PyQt.QtSvg import QSvgWidget
+from qgis.core import QgsSettings
 from qgis.PyQt.QtWidgets import (
     QApplication, QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget
 )
@@ -33,9 +34,28 @@ def versi():
     return c.get("general", "version", fallback="?")
 
 
-def tema():
-    """Light or dark as QGIS itself is now."""
+SETELAN = "sik/mode"  # "terang" or "gelap" when chosen with the button; absent: follow QGIS
+
+
+def tema_qgis():
     return GELAP if QApplication.palette().window().color().lightness() < 128 else TERANG
+
+
+def tema():
+    """The mode chosen with the button in the header, otherwise light or dark as QGIS itself is now."""
+    return {"terang": TERANG, "gelap": GELAP}.get(QgsSettings().value(SETELAN, ""), tema_qgis())
+
+
+def ganti_mode():
+    """The other mode, remembered for next time and applied to every open window. Back at the mode of QGIS the choice is forgotten, so the windows follow QGIS again."""
+    t = TERANG if tema() is GELAP else GELAP
+    if t is tema_qgis():
+        QgsSettings().remove(SETELAN)
+    else:
+        QgsSettings().setValue(SETELAN, t["nama"])
+    for w in QApplication.topLevelWidgets():
+        if isinstance(w, Jendela):
+            w.terapkan()
 
 
 _huruf = None
@@ -97,6 +117,8 @@ def gaya(t):
     QPushButton[peran="utama"]:hover {{ background: {t['utama_sorot']}; }}
     QPushButton[peran="utama"]:focus {{ border: 2px solid {t['aksen']}; padding: 5px 15px; }}
     QPushButton[peran="utama"]:disabled {{ color: {t['redup']}; background: {t['lunak']}; border-color: {t['garis']}; }}
+    QPushButton[peran="ikon"] {{ background: transparent; border-radius: 8px; padding: 0; }}
+    QPushButton[peran="ikon"]:hover {{ background: {t['lunak']}; }}
     QProgressBar {{ background: {t['lunak']}; border: none; border-radius: 4px; min-height: 8px; max-height: 8px; }}
     QProgressBar::chunk {{ background: {t['utama']}; border-radius: 4px; }}
     QSlider {{ min-height: 22px; background: transparent; }}
@@ -147,16 +169,15 @@ def formulir(induk=None):
 
 
 class Jendela(QDialog):
-    """Header with the SIK logo, a scrolling middle (self.isi) and a footer for the buttons (self.kaki)."""
+    """Header with the SIK logo and the light/dark button, a scrolling middle (self.isi) and a footer for the buttons (self.kaki)."""
 
     def __init__(self, judul, subjudul="", induk=None, lebar=640):
         super().__init__(induk)
-        self.t = tema()
+        self._saat_tema = []
         self.setWindowTitle(judul)
         self.setWindowIcon(ikon())
         self.setMinimumWidth(min(lebar, 520))
         self.lebar = lebar
-        self.setStyleSheet(gaya(self.t))
         tata = QVBoxLayout(self)
         tata.setContentsMargins(0, 0, 0, 0)
         tata.setSpacing(0)
@@ -166,7 +187,7 @@ class Jendela(QDialog):
         k = QHBoxLayout(self.kepala)
         k.setContentsMargins(20, 14, 20, 14)
         k.setSpacing(14)
-        self.logo = QSvgWidget(berkas("sik-gelap.svg" if self.t is GELAP else "sik.svg"))
+        self.logo = QSvgWidget()
         self.logo.setFixedSize(49, 26)
         self.logo.setAccessibleName("SIK, Sistem Informasi Kebencanaan")
         self.logo.setToolTip("Sistem Informasi Kebencanaan")
@@ -186,6 +207,14 @@ class Jendela(QDialog):
         k.addWidget(self.logo)
         k.addWidget(garis)
         k.addLayout(nama, 1)
+        self.t_mode = QPushButton()
+        self.t_mode.setProperty("peran", "ikon")
+        self.t_mode.setFixedSize(34, 34)
+        self.t_mode.setIconSize(QSize(18, 18))
+        self.t_mode.setAutoDefault(False)
+        self.t_mode.setCursor(Qt.PointingHandCursor)
+        self.t_mode.clicked.connect(lambda: ganti_mode())
+        k.addWidget(self.t_mode)
         tata.addWidget(self.kepala)
 
         self.badan = QHBoxLayout()
@@ -210,6 +239,24 @@ class Jendela(QDialog):
         self.kaki.setSpacing(8)
         self.kaki.addStretch()
         tata.addWidget(self.bingkai_kaki)
+        self.terapkan()
+
+    def terapkan(self):
+        """Colours of the current mode, also while the window is open."""
+        self.t = tema()
+        self.setStyleSheet(gaya(self.t))
+        self.logo.load(berkas("sik-gelap.svg" if self.t is GELAP else "sik.svg"))
+        self.t_mode.setIcon(ikon("mode-" + self.t["nama"]))
+        teks = "Ganti ke mode terang" if self.t is GELAP else "Ganti ke mode gelap"
+        self.t_mode.setToolTip(teks)
+        self.t_mode.setAccessibleName(teks)
+        for f in self._saat_tema:
+            f(self.t)
+
+    def saat_tema(self, f):
+        """f(colours) now and at every change of mode, for content that carries its own colours."""
+        self._saat_tema.append(f)
+        f(self.t)
 
     def kartu(self, judul="", ke=None):
         """A card at the end of the window (or of the layout `ke`); returns its layout."""

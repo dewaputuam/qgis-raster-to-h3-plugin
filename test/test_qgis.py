@@ -10,7 +10,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 AKAR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(AKAR, "test"))
 try:
-    from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsVectorLayer
+    from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsSettings, QgsVectorLayer
+    from qgis.PyQt.QtCore import QCoreApplication, QSettings
     from qgis.PyQt.QtGui import QColor, QPalette
     from qgis.PyQt.QtWidgets import QApplication, QComboBox, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QTextEdit
     ADA = True
@@ -87,6 +88,11 @@ class Qgis(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QgsApplication([], True)
         cls.app.initQgis()
+        cls.setelan = tempfile.TemporaryDirectory()  # never the settings of the person running the tests
+        QSettings.setDefaultFormat(QSettings.IniFormat)
+        QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, cls.setelan.name)
+        QCoreApplication.setOrganizationName("uji-r2h3")
+        QgsSettings().remove("sik/mode")
         from test_paket_sik import medan, raster
         cls.t = tempfile.TemporaryDirectory()
         cls.tif = raster(os.path.join(cls.t.name, "contoh.tif"), medan(90, 110))
@@ -133,6 +139,30 @@ class Qgis(unittest.TestCase):
         with open(os.path.join(AKAR, "gambar", "sik.svg")) as f:
             self.assertIn("#F5821F", f.read())  # the dashboard's own orange
 
+    def test_ganti_mode(self):
+        """The header button: every open window changes at once, the choice is remembered, and back at the mode of QGIS it is forgotten."""
+        muat()
+        from r2h3 import tampilan_sik as ts
+        asal, lain = ts.tema_qgis(), ts.GELAP if ts.tema_qgis() is ts.TERANG else ts.TERANG
+        a, b, isi = ts.Jendela("A"), ts.Jendela("B"), []
+        a.saat_tema(lambda t: isi.append(t["nama"]))
+        a.show()
+        b.show()
+        try:
+            a.t_mode.click()
+            self.assertTrue(a.t is b.t is lain)
+            self.assertIn(lain["kartu"], b.styleSheet())
+            self.assertIn(asal["nama"], a.t_mode.toolTip())
+            self.assertEqual(isi, [asal["nama"], lain["nama"]])
+            self.assertIs(ts.Jendela("C").t, lain)
+            b.t_mode.click()
+            self.assertTrue(a.t is b.t is asal)
+            self.assertFalse(QgsSettings().contains(ts.SETELAN))
+        finally:
+            QgsSettings().remove(ts.SETELAN)
+            a.close()
+            b.close()
+
     def test_jendela_konversi(self):
         """The converter from its window: choose, process, close; and About."""
         p = muat().classFactory(Iface())
@@ -148,6 +178,10 @@ class Qgis(unittest.TestCase):
             next(b for b in d.findChildren(QPushButton) if b.text() == "Process").click()
             tahap.append(d.gulungan.findChild(QTextEdit).toPlainText())
             potret(d, "plugin-konversi-selesai")
+            d.t_mode.click()  # while the window is open, with a filled log and the help panel
+            self.assertIn(d.t["lunak_sorot"], d.badan.itemAt(1).widget().findChild(QTextEdit).toHtml())
+            potret(d, "plugin-konversi-ganti")
+            d.t_mode.click()
 
         def galat(*a):  # a message box would wait for a click for ever
             raise AssertionError(a[-1])

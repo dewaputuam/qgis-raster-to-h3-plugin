@@ -2,7 +2,7 @@
 
 Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with an optimized engine, real-time logging, and multi-resolution hierarchy aggregation.
 
-![Version](https://img.shields.io/badge/version-1.6-blue)
+![Version](https://img.shields.io/badge/version-1.7-blue)
 ![QGIS](https://img.shields.io/badge/QGIS-3.x-green)
 ![Python](https://img.shields.io/badge/Python-3.x-yellow)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -36,7 +36,8 @@ Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with 
 - Nothing is sent or fetched: the plugin only reads the file you downloaded
 
 ### Look (v1.6)
-- All windows share the look of the SIK dashboard and follow the light or dark theme of QGIS (`tampilan_sik.py`)
+- All windows share the look of the SIK dashboard (`tampilan_sik.py`)
+- **Light and dark mode**: they follow the theme of QGIS until you press the moon/sun button in the header; the choice is remembered (v1.7)
 - One **SIK button in the toolbar** opens the same functions as the *Plugins › Raster to H3* menu
 - Typeface: Inter, SIL Open Font License (`gambar/LICENSE-Inter-OFL.txt`)
 
@@ -171,6 +172,9 @@ The tests that need QGIS are skipped when it is not installed.
 ---
 
 ## Changelog
+
+### v1.7 (2026-12-22)
+- Light/dark button in the header of every window; the choice is remembered
 
 ### v1.6 (2026-12-22)
 - Every window has the look of the SIK dashboard: logo, colours, cards, Inter typeface; dark when QGIS is dark

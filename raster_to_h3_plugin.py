@@ -1,5 +1,5 @@
 """
-Raster to H3 Converter Plugin v1.6
+Raster to H3 Converter Plugin v1.7
 
 Deskripsi:
 Plugin QGIS untuk mengonversi data raster menjadi grid heksagonal Uber H3.
@@ -180,7 +180,6 @@ class RasterToH3Plugin:
             QMessageBox.warning(None, "No Raster Layer", "No raster layer found on the canvas.")
             return
         dialog = ts.Jendela("Raster to H3 Parameters", "From a raster to a grid of H3 hexagons", self.iface.mainWindow(), 980)
-        t = dialog.t
 
         # --- Right panel: help/description, beside the scrolling form ---
         help_panel = QTextBrowser()
@@ -191,48 +190,50 @@ class RasterToH3Plugin:
                   ("~22 km", "~1,770 km²"), ("~8.3 km", "~252 km²"), ("~3.1 km", "~36 km²"), ("~1.2 km", "~5.2 km²"),
                   ("~460 m", "~0.74 km²"), ("~174 m", "~0.1 km²"), ("~66 m", "~0.015 km²"), ("~25 m", "~0.002 km²"),
                   ("~9.4 m", "~307 m²"), ("~3.6 m", "~44 m²"), ("~1.3 m", "~6.3 m²"), ("~0.5 m", "~0.9 m²"))
-        resolusi = "".join(
-            f'<tr style="background:{t["lunak_sorot"] if 8 <= r <= 10 else t["kartu"]};"><td align="center">{r}</td><td>{sisi}</td><td>{luas}</td></tr>'
-            for r, (sisi, luas) in enumerate(ukuran))
-        help_panel.setHtml(f"""
-            <p style="color:{t['teks2']};">
-                Mengonversi data raster (<code>.tif</code>) menjadi grid heksagonal
-                <b>Uber H3</b>. Setiap pixel raster dipetakan ke H3 cell index,
-                lalu diagregasi (rata-rata) per cell.
-            </p>
-            <p><b>Cara Kerja</b></p>
-            <ol style="padding-left:18px; color:{t['teks2']};">
-                <li>Pilih <b>raster layer</b> dari canvas QGIS</li>
-                <li>Atur <b>H3 Resolution</b> (0-15) &mdash; semakin tinggi, semakin detail</li>
-                <li>Klik <b>Process</b> untuk memulai konversi</li>
-                <li>Output berupa <b>GeoJSON</b> (dengan geometri) atau <b>CSV</b> (centroid)</li>
-            </ol>
-            <p><b>H3 Resolution Reference</b></p>
-            <p style="color:{t['teks2']}; font-size:11px;">
-                Semakin tinggi level, semakin kecil &amp; detail hexagon:
-            </p>
-            <table width="100%" cellspacing="0" cellpadding="3" style="font-size:11px;">
-                <tr style="background:{t['lunak']};"><th align="center">Res</th><th align="left">Edge Length</th><th align="left">Hex Area</th></tr>
-                {resolusi}
-            </table>
-            <p style="color:{t['redup']}; font-size:11px; margin-top:4px;">
-                * Res 8-10 di-highlight &mdash; paling umum digunakan untuk analisis kebencanaan
-            </p>
-            <p><b>Fitur</b></p>
-            <ul style="padding-left:18px; color:{t['teks2']};">
-                <li><b>Optimized engine</b> &mdash; hanya memproses pixel valid (NoData di-skip otomatis)</li>
-                <li><b>Auto-detect</b> resolusi H3 optimal berdasarkan ukuran pixel raster</li>
-                <li><b>Hierarchy Builder</b> &mdash; agregasi multi-level dengan styling otomatis</li>
-                <li><b>PostgreSQL export</b> &mdash; simpan h3_index + value ke database</li>
-            </ul>
-            <p style="color:{t['redup']}; font-size:11px;">
-                <b>Plugin:</b> Raster to H3 Converter v{ts.versi()}<br>
-                <b>Developer:</b> Dewa Putu Adikarma Mandala<br>
-                <b>AI-assisted by:</b> ChatGPT (GPT-4o) &amp; Claude (Anthropic)<br>
-                <b>H3 Library:</b> Uber H3 v3 / v4<br>
-                <b>Engine:</b> Chunked vectorized (NumPy + Pandas)
-            </p>
-        """)
+        def isi_bantuan(t):
+            resolusi = "".join(
+                f'<tr style="background:{t["lunak_sorot"] if 8 <= r <= 10 else t["kartu"]};"><td align="center">{r}</td><td>{sisi}</td><td>{luas}</td></tr>'
+                for r, (sisi, luas) in enumerate(ukuran))
+            help_panel.setHtml(f"""
+                <p style="color:{t['teks2']};">
+                    Mengonversi data raster (<code>.tif</code>) menjadi grid heksagonal
+                    <b>Uber H3</b>. Setiap pixel raster dipetakan ke H3 cell index,
+                    lalu diagregasi (rata-rata) per cell.
+                </p>
+                <p><b>Cara Kerja</b></p>
+                <ol style="padding-left:18px; color:{t['teks2']};">
+                    <li>Pilih <b>raster layer</b> dari canvas QGIS</li>
+                    <li>Atur <b>H3 Resolution</b> (0-15) &mdash; semakin tinggi, semakin detail</li>
+                    <li>Klik <b>Process</b> untuk memulai konversi</li>
+                    <li>Output berupa <b>GeoJSON</b> (dengan geometri) atau <b>CSV</b> (centroid)</li>
+                </ol>
+                <p><b>H3 Resolution Reference</b></p>
+                <p style="color:{t['teks2']}; font-size:11px;">
+                    Semakin tinggi level, semakin kecil &amp; detail hexagon:
+                </p>
+                <table width="100%" cellspacing="0" cellpadding="3" style="font-size:11px;">
+                    <tr style="background:{t['lunak']};"><th align="center">Res</th><th align="left">Edge Length</th><th align="left">Hex Area</th></tr>
+                    {resolusi}
+                </table>
+                <p style="color:{t['redup']}; font-size:11px; margin-top:4px;">
+                    * Res 8-10 di-highlight &mdash; paling umum digunakan untuk analisis kebencanaan
+                </p>
+                <p><b>Fitur</b></p>
+                <ul style="padding-left:18px; color:{t['teks2']};">
+                    <li><b>Optimized engine</b> &mdash; hanya memproses pixel valid (NoData di-skip otomatis)</li>
+                    <li><b>Auto-detect</b> resolusi H3 optimal berdasarkan ukuran pixel raster</li>
+                    <li><b>Hierarchy Builder</b> &mdash; agregasi multi-level dengan styling otomatis</li>
+                    <li><b>PostgreSQL export</b> &mdash; simpan h3_index + value ke database</li>
+                </ul>
+                <p style="color:{t['redup']}; font-size:11px;">
+                    <b>Plugin:</b> Raster to H3 Converter v{ts.versi()}<br>
+                    <b>Developer:</b> Dewa Putu Adikarma Mandala<br>
+                    <b>AI-assisted by:</b> ChatGPT (GPT-4o) &amp; Claude (Anthropic)<br>
+                    <b>H3 Library:</b> Uber H3 v3 / v4<br>
+                    <b>Engine:</b> Chunked vectorized (NumPy + Pandas)
+                </p>
+            """)
+        dialog.saat_tema(isi_bantuan)
 
         bantuan = QWidget()
         kolom = QHBoxLayout(bantuan)
