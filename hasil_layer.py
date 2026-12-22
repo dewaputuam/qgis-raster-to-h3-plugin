@@ -1,9 +1,9 @@
 """Menu "Buka Hasil SIK…": the layers of a dashboard result file (hasil_sik.py) as one GeoPackage beside it, coloured as in the dashboard."""
+import html
 import os
 
 from qgis.PyQt.QtCore import Qt, QVariant
-from qgis.PyQt.QtGui import QColor
-from qgis.PyQt.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QTextEdit, QVBoxLayout
+from qgis.PyQt.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QMessageBox, QVBoxLayout
 from qgis.core import (
     QgsCategorizedSymbolRenderer, QgsCoordinateReferenceSystem, QgsFeature, QgsField, QgsFillSymbol, QgsGeometry, QgsGraduatedSymbolRenderer,
     QgsLayerMetadata, QgsMarkerSymbol, QgsPointXY, QgsProject, QgsRendererCategory, QgsRendererRange, QgsSingleSymbolRenderer, QgsVectorFileWriter,
@@ -12,6 +12,7 @@ from qgis.core import (
 
 from . import h3_compat as h3c
 from . import hasil_sik as hs
+from . import tampilan_sik as ts
 
 GEOM = {"sel": "Polygon", "poligon": "MultiPolygon", "titik": "Point"}
 TIPE = {"teks": (QVariant.String, "string"), "bulat": (QVariant.LongLong, "integer"), "desimal": (QVariant.Double, "double")}
@@ -135,24 +136,41 @@ def buka_hasil(path, proyek=None):
     return h, layer, gpkg
 
 
-class KeteranganHasil(QDialog):
+LAMBANG = {"sel": ("⬢", "sel"), "titik": ("●", "titik"), "poligon": ("▬", "bidang")}
+
+
+class KeteranganHasil(ts.Jendela):
+    """What was opened: the layers with their colours, where they are stored, sources and method."""
+
     def __init__(self, h, gpkg, induk=None):
-        super().__init__(induk)
-        self.setWindowTitle("Hasil SIK terbuka")
-        self.setMinimumSize(620, 440)
-        tata = QVBoxLayout(self)
-        ket = QLabel(f"{len(h['lapisan'])} lapisan ditambahkan. " + (f"Tersimpan di {gpkg}" if gpkg else "Lapisannya hanya ada di memori karena folder berkas tidak bisa ditulisi. Simpan sendiri sebelum menutup QGIS."))
-        ket.setWordWrap(True)
-        ket.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        tata.addWidget(ket)
-        self.teks = QTextEdit()
-        self.teks.setReadOnly(True)
-        self.teks.setPlainText(hs.keterangan(h))
-        tata.addWidget(self.teks)
-        tombol = QDialogButtonBox(QDialogButtonBox.Close)
-        tombol.button(QDialogButtonBox.Close).setText("Tutup")
-        tombol.rejected.connect(self.reject)
-        tata.addWidget(tombol)
+        super().__init__("Hasil SIK terbuka", h["judul"], induk, 660)
+        if not gpkg:
+            self.isi.addWidget(ts.label("Lapisannya hanya ada di memori karena folder berkas tidak bisa ditulisi. Simpan sendiri sebelum menutup QGIS.", "awas", True))
+        k = self.kartu(f"{len(h['lapisan'])} lapisan ditambahkan")
+        for lap in reversed(h["lapisan"]):  # as in the layer panel, top first
+            lambang, satuan = LAMBANG[lap["jenis"]]
+            tanda = lambda w: f'<span style="color:{w}">{lambang}</span> '
+            g, nama = lap["gaya"], html.escape(lap["nama"])
+            baris = QVBoxLayout()
+            baris.setSpacing(2)
+            atas = QHBoxLayout()
+            atas.addWidget(ts.label(tanda(g["warna"]) + nama if g["jenis"] == "garis" else nama, "label"), 1)
+            atas.addWidget(ts.label(f"{len(lap['isi']):,}".replace(",", ".") + f" {satuan}", "redup"))
+            baris.addLayout(atas)
+            if g["jenis"] != "garis":
+                baris.addWidget(ts.label(" &nbsp; ".join(tanda(x[-1]) + html.escape(x[-2]) for x in g["kelas"]), "redup", True))
+            k.addLayout(baris)
+        if gpkg:
+            tempat = ts.label(f"Tersimpan di {html.escape(gpkg)}", "redup", True)
+            tempat.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            k.addWidget(tempat)
+        self.teks = ts.label(html.escape(hs.keterangan(h)).replace("\n", "<br>"), "redup", True)
+        self.teks.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.kartu("Sumber dan cara hitung").addWidget(self.teks)
+        self.isi.addStretch()
+        tutup = ts.tombol("Tutup", utama=True)
+        tutup.clicked.connect(self.reject)
+        self.kaki.addWidget(tutup)
 
 
 def jalankan(iface):

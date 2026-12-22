@@ -25,6 +25,7 @@ from qgis.utils import iface
 from shapely.wkt import loads as load_wkt
 
 from . import h3_compat as h3
+from . import tampilan_sik as ts
 import json
 import numpy as np
 import geopandas as gpd
@@ -66,7 +67,7 @@ def build_hierarchy(df, parent_level, stat_method="mean", progress_log=None):
         if progress_log and idx % 1000 == 0:
             percent = int((idx + 1) / len(df) * 100)
             progress_log(percent)
-            progress_log(f"🔸 Aggregating row {idx + 1}/{len(df)} to parent level {parent_level}")
+            progress_log(f"Aggregating row {idx + 1}/{len(df)} to parent level {parent_level}")
 
     parent_result = {}
     for parent, values in agg_map.items():
@@ -363,133 +364,64 @@ def export_to_gpkg_with_qml(
 
     ElementTree(qgis).write(style_path, encoding="utf-8", xml_declaration=True)
 
-from qgis.PyQt.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton, QSpinBox, QComboBox, QTextEdit, QFileDialog, QCheckBox, QHBoxLayout, QFrame, QApplication
+from qgis.PyQt.QtWidgets import QSpinBox, QComboBox, QTextEdit, QFileDialog, QCheckBox, QHBoxLayout, QApplication
 from qgis.PyQt.QtCore import Qt
 
 # --- Hierarchy Dialog for QGIS Plugin UI ---
-class HierarchyDialog(QDialog):
+class HierarchyDialog(ts.Jendela):
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("H3 Hierarchy Builder")
-        self.setMinimumWidth(400)
+        super().__init__("H3 Hierarchy Builder", "Aggregates H3 cells to parent levels", parent, 620)
 
-        layout = QVBoxLayout()
-        self.setLayout(layout)
-
-        # --- Title Header ---
-        title = QLabel("🧱 H3 Hierarchy Extraction")
-        title.setStyleSheet("font-weight: bold; font-size: 14pt; margin-bottom: 6px;")
-        layout.addWidget(title)
-
-        line = QFrame()
-        line.setFrameShape(QFrame.HLine)
-        line.setFrameShadow(QFrame.Sunken)
-        layout.addWidget(line)
-
-        # --- Group: Levels ---
-        level_box = QVBoxLayout()
-        level_box.addWidget(QLabel("➕ Hierarchy Levels"))
-
-        self.parent_label = QLabel("Number of parent levels to generate:")
+        tingkat = ts.formulir()
         self.parent_spin = QSpinBox()
         self.parent_spin.setMinimum(0)
         self.parent_spin.setMaximum(15)
         self.parent_spin.setValue(2)
-
-        level_box.addWidget(self.parent_label)
-        level_box.addWidget(self.parent_spin)
-
-        layout.addLayout(level_box)
-
-        # --- Aggregation Method ---
-        method_label = QLabel("📊 Aggregation Method for Parent:")
-        method_label.setStyleSheet("margin-top: 12px; font-weight: bold;")
-        layout.addWidget(method_label)
-
+        tingkat.addRow("Number of parent levels", self.parent_spin)
         self.method_combo = QComboBox()
         self.method_combo.addItems(["mean", "mode", "majority", "min", "max", "skewness"])
-        layout.addWidget(self.method_combo)
+        tingkat.addRow("Aggregation method", self.method_combo)
+        self.kartu("Hierarchy levels").addLayout(tingkat)
 
-        # --- Output settings ---
-        self.output_box = QHBoxLayout()
-        self.output_checkbox = QCheckBox("Custom Output Path")
-        self.output_checkbox.stateChanged.connect(self.toggle_output_selection)
-        self.output_button = QPushButton("Select Output File (.gpkg)")
-        self.output_button.setEnabled(False)
-        self.output_button.clicked.connect(self.choose_output_path)
-        self.output_box.addWidget(self.output_checkbox)
-        self.output_box.addWidget(self.output_button)
-
-        output_label = QLabel("💾 Output Settings")
-        output_label.setStyleSheet("margin-top: 12px; font-weight: bold;")
-        layout.addWidget(output_label)
-        layout.addLayout(self.output_box)
-
-        self.output_path = None
-        # --- Style Classification group ---
-        style_group_label = QLabel("🎨 Style Classification")
-        style_group_label.setStyleSheet("margin-top: 12px; font-weight: bold;")
-        layout.addWidget(style_group_label)
-
-        # Jumlah Kelas (untuk Pewarnaan)
-        self.class_count_label = QLabel("Jumlah Kelas (untuk Pewarnaan)")
-        layout.addWidget(self.class_count_label)
+        warna = ts.formulir()
         self.class_spin = QSpinBox()
         self.class_spin.setMinimum(2)
         self.class_spin.setMaximum(9)
         self.class_spin.setValue(5)
-        layout.addWidget(self.class_spin)
-
-        # Metode Klasifikasi
-        self.class_method_label = QLabel("Metode Klasifikasi")
-        self.class_method_label.setVisible(False)
-        layout.addWidget(self.class_method_label)
-        self.class_method_combo = QComboBox()
-        self.class_method_combo.addItems(["equal_interval", "natural_breaks", "manual"])
-        self.class_method_combo.setCurrentText("equal_interval")
-        self.class_method_combo.setVisible(False)
-        layout.addWidget(self.class_method_combo)
-        self.class_method_label.hide()
-        self.class_method_combo.hide()
-
-        # Colormap selection (Palet Warna)
-        self.colormap_label = QLabel("Palet Warna (Colormap)")
-        layout.addWidget(self.colormap_label)
+        warna.addRow("Jumlah kelas", self.class_spin)
         self.colormap_combo = QComboBox()
         self.colormap_combo.addItems(["pastel_rgy", "plasma", "viridis", "magma", "cividis", "RdYlGn"])
         self.colormap_combo.setCurrentText("pastel_rgy")
-        layout.addWidget(self.colormap_combo)
+        warna.addRow("Palet warna", self.colormap_combo)
+        self.kartu("Style classification").addLayout(warna)
 
-        # Manual class inputs (hidden by default)
-        # self.manual_class_inputs = QTextEdit()
-        # self.manual_class_inputs.setPlaceholderText("Masukkan batas kelas manual (misal: 0,10,20,30,40,50)")
-        # self.manual_class_inputs.setVisible(False)
-        # layout.addWidget(self.manual_class_inputs)
+        self.output_path = None
+        self.output_box = QHBoxLayout()
+        self.output_checkbox = QCheckBox("Custom Output Path")
+        self.output_checkbox.stateChanged.connect(self.toggle_output_selection)
+        self.output_button = ts.tombol("Select Output File (.gpkg)")
+        self.output_button.setEnabled(False)
+        self.output_button.clicked.connect(self.choose_output_path)
+        self.output_box.addWidget(self.output_checkbox, 1)
+        self.output_box.addWidget(self.output_button)
+        self.kartu("Output settings").addLayout(self.output_box)
 
         self.log_area = QTextEdit()
         self.log_area.setReadOnly(True)
+        self.log_area.setMinimumHeight(170)
+        self.progress_bar = ts.batang()
+        self.progress_bar.setVisible(False)
+        catatan = self.kartu("Process log")
+        catatan.addWidget(self.progress_bar)
+        catatan.addWidget(self.log_area)
 
-        # --- Button row (Cancel + Run) ---
-        self.button_box = QHBoxLayout()
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = ts.tombol("Cancel")
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self.cancel_process)
-
-        self.run_button = QPushButton("Run Hierarchy Extraction")
+        self.run_button = ts.tombol("Run Hierarchy Extraction", utama=True)
         self.run_button.clicked.connect(self.run_extraction)
-
-        self.button_box.addWidget(self.cancel_button)
-        self.button_box.addWidget(self.run_button)
-
-        process_label = QLabel("⚙️ Extraction Controls")
-        process_label.setStyleSheet("margin-top: 12px; font-weight: bold;")
-        layout.addWidget(process_label)
-        layout.addLayout(self.button_box)
-
-        # --- Log and Progress Bar ---
-        layout.addWidget(QLabel("📝 Process Log:"))
-        layout.addWidget(self.log_area)
-        # Progress bar will be inserted dynamically in run_extraction
+        self.kaki.addWidget(self.cancel_button)
+        self.kaki.addWidget(self.run_button)
 
         # --- Load metadata summary on dialog init ---
         self.load_metadata_summary()
@@ -501,27 +433,27 @@ class HierarchyDialog(QDialog):
             layer = iface.activeLayer()
             if not layer or not layer.isValid():
                 return
-            self.log_area.append("🧾 Input Data Summary")
-            self.log_area.append(f"📄 File: {layer.name()}")
-            self.log_area.append(f"📁 Path: {layer.source()}")
+            self.log_area.append("Input Data Summary")
+            self.log_area.append(f"File: {layer.name()}")
+            self.log_area.append(f"Path: {layer.source()}")
 
             # File size estimate
             file_path = layer.source().split("|")[0]  # strip sublayer syntax
             if os.path.exists(file_path):
                 size_mb = os.path.getsize(file_path) / (1024 * 1024)
-                self.log_area.append(f"💾 File size: {size_mb:.2f} MB")
+                self.log_area.append(f"File size: {size_mb:.2f} MB")
 
             gdf = load_layer_from_qgis(layer)
             from . import h3_compat as h3
             base_level = h3.h3_get_resolution(gdf.iloc[0]["h3_index"])
             bounds = gdf.total_bounds
             value_col = gdf["value"]
-            self.log_area.append(f"🧮 Resolution: {base_level}")
-            self.log_area.append(f"📦 H3 Cells: {len(gdf)}")
-            self.log_area.append(f"📐 Extent: xmin={bounds[0]:.4f}, ymin={bounds[1]:.4f}, xmax={bounds[2]:.4f}, ymax={bounds[3]:.4f}")
-            self.log_area.append(f"📊 Value range: min={value_col.min():.2f}, max={value_col.max():.2f}, mean={value_col.mean():.2f}")
+            self.log_area.append(f"Resolution: {base_level}")
+            self.log_area.append(f"H3 Cells: {len(gdf)}")
+            self.log_area.append(f"Extent: xmin={bounds[0]:.4f}, ymin={bounds[1]:.4f}, xmax={bounds[2]:.4f}, ymax={bounds[3]:.4f}")
+            self.log_area.append(f"Value range: min={value_col.min():.2f}, max={value_col.max():.2f}, mean={value_col.mean():.2f}")
         except Exception as e:
-            self.log_area.append(f"⚠️ Failed to load metadata: {str(e)}")
+            self.log_area.append(f"Failed to load metadata: {str(e)}")
 
     def toggle_output_selection(self, state):
         self.output_button.setEnabled(state == Qt.Checked)
@@ -553,16 +485,16 @@ class HierarchyDialog(QDialog):
                 return
 
             # --- Metadata header ---
-            self.log_area.append("🧾 Input Data Summary")
-            self.log_area.append(f"📄 File: {layer.name()}")
-            self.log_area.append(f"📁 Path: {layer.source()}")
+            self.log_area.append("Input Data Summary")
+            self.log_area.append(f"File: {layer.name()}")
+            self.log_area.append(f"Path: {layer.source()}")
 
             # File size estimate
             try:
                 file_path = layer.source().split("|")[0]  # strip sublayer syntax
                 if os.path.exists(file_path):
                     size_mb = os.path.getsize(file_path) / (1024 * 1024)
-                    self.log_area.append(f"💾 File size: {size_mb:.2f} MB")
+                    self.log_area.append(f"File size: {size_mb:.2f} MB")
             except Exception:
                 pass
 
@@ -573,18 +505,18 @@ class HierarchyDialog(QDialog):
             base_level = h3.h3_get_resolution(gdf.iloc[0]["h3_index"])
             bounds = gdf.total_bounds
             value_col = gdf["value"]
-            self.log_area.append(f"🧮 Resolution: {base_level}")
-            self.log_area.append(f"📦 H3 Cells: {len(gdf)}")
-            self.log_area.append(f"📐 Extent: xmin={bounds[0]:.4f}, ymin={bounds[1]:.4f}, xmax={bounds[2]:.4f}, ymax={bounds[3]:.4f}")
-            self.log_area.append(f"📊 Value range: min={value_col.min():.2f}, max={value_col.max():.2f}, mean={value_col.mean():.2f}")
+            self.log_area.append(f"Resolution: {base_level}")
+            self.log_area.append(f"H3 Cells: {len(gdf)}")
+            self.log_area.append(f"Extent: xmin={bounds[0]:.4f}, ymin={bounds[1]:.4f}, xmax={bounds[2]:.4f}, ymax={bounds[3]:.4f}")
+            self.log_area.append(f"Value range: min={value_col.min():.2f}, max={value_col.max():.2f}, mean={value_col.mean():.2f}")
 
             # Planned hierarchy
             parent = self.parent_spin.value()
-            self.log_area.append("\n📌 Planned Hierarchy Output")
+            self.log_area.append("\nPlanned Hierarchy Output")
             levels = [base_level - i for i in range(1, parent + 1) if base_level - i >= 0] + [base_level]
             for lvl in levels:
                 est = len(gdf) * (7 ** abs(lvl - base_level)) if lvl > base_level else int(len(gdf) / (7 ** (base_level - lvl))) if lvl < base_level else len(gdf)
-                self.log_area.append(f"🔸 Level {lvl}: approx. {est:,} H3 cells")
+                self.log_area.append(f"Level {lvl}: approx. {est:,} H3 cells")
 
             folder = os.path.dirname(layer.source())
             input_name = os.path.splitext(os.path.basename(layer.source().split("|")[0]))[0]
@@ -594,9 +526,9 @@ class HierarchyDialog(QDialog):
 
             if not self.output_checkbox.isChecked():
                 self.output_path = default_path
-                self.log_area.append(f"📁 Using default path: {self.output_path}")
+                self.log_area.append(f"Using default path: {self.output_path}")
             elif not self.output_path:
-                self.log_area.append("⚠ Output path not set. Please choose a location.")
+                self.log_area.append("Output path not set. Please choose a location.")
                 return
 
             method = self.method_combo.currentText()
@@ -605,15 +537,11 @@ class HierarchyDialog(QDialog):
             n_classes = self.class_spin.value()
 
             self.run_button.setDisabled(True)
-            self.log_area.append("⏳ Processing in background...")
+            self.log_area.append("Processing in background...")
             QApplication.processEvents()
 
             # --- Progress bar integration ---
-            if not hasattr(self, "progress_bar"):
-                from qgis.PyQt.QtWidgets import QProgressBar
-                self.progress_bar = QProgressBar(self)
-                # Insert progress bar before the last widget (log_area is last, so after log_area)
-                self.layout().addWidget(self.progress_bar)
+            self.progress_bar.setVisible(True)
             self.progress_bar.setMinimum(0)
             self.progress_bar.setMaximum(100)
             self.progress_bar.setValue(0)
@@ -628,13 +556,13 @@ class HierarchyDialog(QDialog):
             QThreadPool.globalInstance().start(self.worker)
 
         except Exception as e:
-            self.log_area.append(f"❌ Error: {str(e)}")
+            self.log_area.append(f"Error: {str(e)}")
 
     def on_finished(self, path, total):
         from qgis.PyQt.QtWidgets import QMessageBox
         self.run_button.setDisabled(False)
-        self.log_area.append(f"✅ Hierarchy exported successfully.")
-        self.log_area.append(f"📦 Total features written: {total}")
+        self.log_area.append(f"Hierarchy exported successfully.")
+        self.log_area.append(f"Total features written: {total}")
         if hasattr(self, "progress_bar"):
             self.progress_bar.setValue(100)
         # Add the layer to QGIS after writing, with a small retry if needed
@@ -655,7 +583,7 @@ class HierarchyDialog(QDialog):
         QMessageBox.information(self, "Hierarchy Complete", f"H3 hierarchy extraction completed.\nOutput saved to:\n{path}")
 
     def cancel_process(self):
-        self.log_area.append("⚠ Cancelling process...")
+        self.log_area.append("Cancelling process...")
         if hasattr(self, "worker"):
             self.worker._is_cancelled = True
 # --- Background Worker for Hierarchy Extraction ---
@@ -682,8 +610,8 @@ class HierarchyWorker(QRunnable):
         try:
             gdf = load_layer_from_qgis(self.layer)
             from . import h3_compat as h3
-            self.signals.log.emit(f"✔ Loaded layer with {len(gdf)} features at H3 level {h3.h3_get_resolution(gdf.iloc[0]['h3_index'])}")
-            self.signals.log.emit(f"🔁 Generating hierarchy: {self.parent} parent(s) using '{self.method}'")
+            self.signals.log.emit(f"Loaded layer with {len(gdf)} features at H3 level {h3.h3_get_resolution(gdf.iloc[0]['h3_index'])}")
+            self.signals.log.emit(f"Generating hierarchy: {self.parent} parent(s) using '{self.method}'")
             def composite_logger(msg_or_percent):
                 if isinstance(msg_or_percent, int):
                     self.signals.progress.emit(msg_or_percent)
@@ -696,14 +624,14 @@ class HierarchyWorker(QRunnable):
                 progress_log=composite_logger
             )
             # Log before saving
-            self.signals.log.emit("💾 Saving hierarchy to GeoPackage and generating QML...")
+            self.signals.log.emit("Saving hierarchy to GeoPackage and generating QML...")
             export_to_gpkg_with_qml(
                 hierarchy,
                 self.output_path,
                 n_classes=self.n_classes
             )
             # Log after saving
-            self.signals.log.emit("✅ File saved. Preparing final output...")
+            self.signals.log.emit("File saved. Preparing final output...")
             total = sum(len(gdf) for gdf in hierarchy.values())
             self.signals.finished.emit(self.output_path, total)
         except Exception as e:

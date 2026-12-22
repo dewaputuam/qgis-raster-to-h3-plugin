@@ -2,11 +2,10 @@
 import os
 import re
 
-from qgis.PyQt.QtCore import QThread, pyqtSignal
+from qgis.PyQt.QtCore import QThread, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QProgressBar, QPushButton, QSpinBox, QTextEdit, QVBoxLayout, QWidget
+    QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QSpinBox, QTextEdit, QWidget
 )
 from qgis.core import (
     QgsCategorizedSymbolRenderer, QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsRasterLayer,
@@ -15,6 +14,7 @@ from qgis.core import (
 
 from . import h3_compat as h3c
 from . import paket_sik as ps
+from . import tampilan_sik as ts
 
 WARNA = {1: "#439458", 2: "#bb8300", 3: "#c53829"}  # the dashboard's class colours
 MAKS_GAMBAR = 150_000  # more hexagons than this make QGIS crawl; the package itself has no such limit
@@ -77,27 +77,20 @@ class PekerjaPaket(QThread):
             self.gagal.emit(str(e) or e.__class__.__name__)
 
 
-class PaketDialog(QDialog):
+class PaketDialog(ts.Jendela):
     def __init__(self, induk=None):
-        super().__init__(induk)
-        self.setWindowTitle("Paket Bahaya SIK (H3)")
-        self.setMinimumWidth(620)
+        super().__init__("Paket Bahaya SIK (H3)", "Raster bahaya menjadi paket grid H3 untuk dashboard", induk, 660)
         self.pekerja = None
         self.keluaran_diubah = False
-        tata = QVBoxLayout(self)
-        ket = QLabel("Mengubah satu raster bahaya menjadi paket grid H3 untuk dashboard SIK. Kelas tiap sel = kelas yang paling banyak "
-                     "mengisi sel itu; bila seri, dipakai kelas yang lebih tinggi. Hasilnya diimpor di dashboard: Kelola Data › "
-                     "Model Data Bahaya › Impor paket H3.")
-        ket.setWordWrap(True)
-        tata.addWidget(ket)
+        self.isi.addWidget(ts.label("Kelas tiap sel = kelas yang paling banyak mengisi sel itu; bila seri, dipakai kelas yang lebih tinggi. Hasilnya "
+                                    "diimpor di dashboard: Kelola Data › Model Data Bahaya › Impor paket H3.", "redup", True))
 
-        f = QFormLayout()
+        f = ts.formulir()
         self.raster = QComboBox()
         for lay in QgsProject.instance().mapLayers().values():
             if isinstance(lay, QgsRasterLayer) and os.path.isfile(lay.source().split("|")[0]):
                 self.raster.addItem(lay.name(), lay.source().split("|")[0])
-        self.info = QLabel("")
-        self.info.setWordWrap(True)
+        self.info = ts.label("", "redup", True)
         self.band = QSpinBox()
         self.band.setMinimum(1)
         self.jenis = QComboBox()
@@ -120,17 +113,16 @@ class PaketDialog(QDialog):
         f.addRow("Sumber data", self.sumber)
         f.addRow("Tanggal data", self.tanggal)
         f.addRow("Keterangan", self.keterangan)
-        tata.addLayout(f)
+        self.kartu("Raster dan keterangan").addLayout(f)
 
-        kotak = QGroupBox("Aturan kelas")
-        fk = QFormLayout(kotak)
+        fk = ts.formulir()
         self.skema = QComboBox()
         self.skema.addItem("Indeks 0–1 (BNPB InaRISK): Sedang mulai 0,3333, Tinggi mulai 0,6666", "indeks")
         self.skema.addItem("Kelas 1, 2, 3 (Rendah, Sedang, Tinggi)", "kelas")
         self.skema.addItem("Batas sendiri", "batas")
         fk.addRow("Nilai raster", self.skema)
         self.rinci = QWidget()
-        fr = QFormLayout(self.rinci)
+        fr = ts.formulir(self.rinci)
         fr.setContentsMargins(0, 0, 0, 0)
         self.arah = QComboBox()
         self.arah.addItem("Makin besar makin bahaya", "naik")
@@ -145,17 +137,18 @@ class PaketDialog(QDialog):
         fr.insertRow(0, "Satuan", self.satuan)
         fr.insertRow(0, "Arah nilai", self.arah)
         fk.addRow(self.rinci)
-        tata.addWidget(kotak)
+        self.kartu("Aturan kelas").addLayout(fk)
 
-        f2 = QFormLayout()
+        f2 = ts.formulir()
         self.res = QComboBox()
         for r, t in ((11, "11 (sel ±45 m)"), (10, "10 (sel ±120 m)"), (9, "9 (sel ±310 m)")):
             self.res.addItem(t, r)
         f2.addRow("Sel terkecil di tepi kelas", self.res)
         baris = QHBoxLayout()
+        baris.setSpacing(8)
         self.keluaran = QLineEdit()
         self.keluaran.textEdited.connect(lambda _: setattr(self, "keluaran_diubah", True))
-        pilih = QPushButton("Pilih…")
+        pilih = ts.tombol("Pilih…")
         pilih.clicked.connect(self.pilih_keluaran)
         baris.addWidget(self.keluaran)
         baris.addWidget(pilih)
@@ -163,26 +156,24 @@ class PaketDialog(QDialog):
         self.tampil = QCheckBox("Tampilkan hasilnya di peta QGIS")
         self.tampil.setChecked(True)
         f2.addRow("", self.tampil)
-        tata.addLayout(f2)
+        self.kartu("Hasil").addLayout(f2)
 
-        self.batang = QProgressBar()
+        self.batang = ts.batang()
         self.batang.setVisible(False)
         self.catatan = QTextEdit()
         self.catatan.setReadOnly(True)
         self.catatan.setMinimumHeight(120)
-        tata.addWidget(self.batang)
-        tata.addWidget(self.catatan)
-        tombol = QHBoxLayout()
-        tombol.addStretch()
-        self.t_buat = QPushButton("Buat paket")
-        self.t_buat.setDefault(True)
+        self.catatan.setVisible(False)  # empty until the work starts
+        self.isi.addWidget(self.batang)
+        self.isi.addWidget(self.catatan)
+        self.isi.addStretch()
+        self.t_buat = ts.tombol("Buat paket", utama=True)
         self.t_buat.setMinimumWidth(110)  # its text changes to "Batalkan" and back
         self.t_buat.clicked.connect(self.mulai)
-        self.t_tutup = QPushButton("Tutup")
+        self.t_tutup = ts.tombol("Tutup")
         self.t_tutup.clicked.connect(self.reject)
-        tombol.addWidget(self.t_buat)
-        tombol.addWidget(self.t_tutup)
-        tata.addLayout(tombol)
+        self.kaki.addWidget(self.t_tutup)
+        self.kaki.addWidget(self.t_buat)
 
         self.raster.currentIndexChanged.connect(self.raster_berubah)
         self.skema.currentIndexChanged.connect(self.skema_berubah)
@@ -196,7 +187,8 @@ class PaketDialog(QDialog):
         c = QCheckBox(teks)
         c.setChecked(inklusif)
         b = QHBoxLayout()
-        b.addWidget(w)
+        b.setSpacing(12)
+        b.addWidget(w, 1)
         b.addWidget(c)
         if saklar:
             b.addWidget(saklar)
@@ -207,7 +199,8 @@ class PaketDialog(QDialog):
 
     def skema_berubah(self):
         self.rinci.setVisible(self.skema.currentData() == "batas")
-        self.adjustSize()
+        self.isi.activate()
+        self.pas()
 
     def raster_berubah(self):
         path = self.raster.currentData()
@@ -283,6 +276,10 @@ class PaketDialog(QDialog):
         self.catatan.clear()
         self.batang.setValue(0)
         self.batang.setVisible(True)
+        self.catatan.setVisible(True)
+        self.isi.activate()
+        self.pas()
+        QTimer.singleShot(0, lambda: self.gulung.ensureWidgetVisible(self.catatan))  # after the layout knows its new height
         self.t_buat.setText("Batalkan")
         self.t_tutup.setEnabled(False)
         self.pekerja = PekerjaPaket(isian, self)

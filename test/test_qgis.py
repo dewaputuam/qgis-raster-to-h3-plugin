@@ -11,7 +11,8 @@ AKAR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(AKAR, "test"))
 try:
     from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsVectorLayer
-    from qgis.PyQt.QtWidgets import QMainWindow, QMessageBox
+    from qgis.PyQt.QtGui import QColor, QPalette
+    from qgis.PyQt.QtWidgets import QApplication, QComboBox, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QTextEdit
     ADA = True
 except ImportError:
     ADA = False
@@ -29,16 +30,55 @@ def muat():
 
 class Iface:
     def __init__(self):
-        self.w, self.menu = QMainWindow(), []
+        self.w, self.menu, self.bilah = QMainWindow(), [], []
+        self.plugin = QMenu("&Plugins", self.w)
+        self.sub = None
 
     def mainWindow(self):
         return self.w
 
-    def addPluginToMenu(self, _, a):
+    def pluginMenu(self):
+        return self.plugin
+
+    def addPluginToMenu(self, nama, a):
+        self.sub = self.sub or self.plugin.addMenu("&" + nama)
         self.menu.append(a.text())
 
     def removePluginMenu(self, _, a):
         self.menu.remove(a.text())
+
+    def addToolBarWidget(self, w):
+        self.bilah.append(w)
+        return w
+
+    def removeToolBarIcon(self, a):
+        self.bilah.remove(a)
+
+
+def potret(d, nama):
+    """Shows a window: nothing may be cut off at the side. Saves a picture for a person to look at when GAMBAR names a folder."""
+    d.show()
+    QApplication.processEvents()
+    lebih = d.gulungan.width() - d.gulung.viewport().width()
+    if lebih > 0:
+        raise AssertionError(f"{nama}: {lebih} px terpotong di kanan")
+    if os.environ.get("GAMBAR"):
+        d.grab().save(os.path.join(os.environ["GAMBAR"], nama + ".png"))
+
+
+class Dijalankan:
+    """Stands in for exec_(): runs `langkah(window)` instead of waiting for a person."""
+
+    def __init__(self, langkah):
+        self.langkah = langkah
+
+    def __enter__(self):
+        from r2h3 import tampilan_sik as ts
+        self.kelas, langkah = ts.Jendela, self.langkah
+        self.kelas.exec_ = lambda d: langkah(d)
+
+    def __exit__(self, *_):
+        del self.kelas.exec_
 
 
 @unittest.skipUnless(ADA, "QGIS tidak terpasang")
@@ -58,8 +98,106 @@ class Qgis(unittest.TestCase):
         p.initGui()
         self.assertIn("Paket Bahaya SIK (H3)…", i.menu)
         self.assertIn("Buka Hasil SIK…", i.menu)
+        # the SIK icon: on the submenu and on one toolbar button with the same actions
+        self.assertFalse(i.sub.menuAction().icon().isNull())
+        self.assertFalse(i.bilah[0].icon().pixmap(24, 24).isNull())
+        self.assertEqual([a.text() for a in i.bilah[0].menu().actions()], i.menu)
+        self.assertTrue(all(not a.icon().pixmap(16, 16).isNull() for a in p.aksi))
         p.unload()
-        self.assertEqual(i.menu, [])
+        self.assertEqual((i.menu, i.bilah), ([], []))
+
+    def test_tampilan(self):
+        """Every window: SIK logo, its files present, dark when QGIS is dark, never taller than the screen."""
+        muat()
+        import re
+        from r2h3 import tampilan_sik as ts
+        semula = QApplication.palette()
+        try:
+            for dasar, t in (("#f0f0f0", ts.TERANG), ("#2b2b2b", ts.GELAP)):
+                warna = QPalette(semula)
+                warna.setColor(QPalette.Window, QColor(dasar))
+                QApplication.setPalette(warna)
+                d = ts.Jendela("Uji")
+                self.assertIs(d.t, t)
+                self.assertTrue(d.logo.renderer().isValid())
+                for f in re.findall(r'url\("(.+?)"\)', d.styleSheet()):
+                    self.assertTrue(os.path.isfile(f), f)
+                for _ in range(60):
+                    d.isi.addWidget(QLabel("baris"))
+                d.pas()
+                self.assertLessEqual(d.height(), QApplication.primaryScreen().availableGeometry().height())
+        finally:
+            QApplication.setPalette(semula)
+        self.assertEqual(ts.huruf(), "Inter")
+        self.assertRegex(ts.versi(), r"^\d+\.\d+$")
+        with open(os.path.join(AKAR, "gambar", "sik.svg")) as f:
+            self.assertIn("#F5821F", f.read())  # the dashboard's own orange
+
+    def test_jendela_konversi(self):
+        """The converter from its window: choose, process, close; and About."""
+        p = muat().classFactory(Iface())
+        tahap = []
+
+        def langkah(d):
+            tahap.append(d.windowTitle())
+            if "Parameters" not in d.windowTitle():
+                return potret(d, "plugin-tentang")
+            d.findChild(QComboBox).setCurrentText("contoh")
+            d.findChild(QSlider).setValue(8)
+            potret(d, "plugin-konversi")
+            next(b for b in d.findChildren(QPushButton) if b.text() == "Process").click()
+            tahap.append(d.gulungan.findChild(QTextEdit).toPlainText())
+            potret(d, "plugin-konversi-selesai")
+
+        def galat(*a):  # a message box would wait for a click for ever
+            raise AssertionError(a[-1])
+
+        tanya, kritis, cari = QMessageBox.question, QMessageBox.critical, importlib.util.find_spec
+        QMessageBox.critical = galat
+        QMessageBox.question = lambda *a: QMessageBox.No  # "open the Hierarchy Builder?"
+        importlib.util.find_spec = lambda n, *a: True if n == "psycopg2" else cari(n, *a)  # only needed for the PostgreSQL export
+        try:
+            with Dijalankan(langkah):
+                p.run()
+                p.show_about_dialog()
+        finally:
+            QMessageBox.question, QMessageBox.critical, importlib.util.find_spec = tanya, kritis, cari
+        self.assertEqual(tahap[0], "Raster to H3 Parameters")
+        self.assertIn("Output file saved", tahap[1])
+        self.assertIn("Estimated time for level 8", tahap[1])
+        self.assertEqual(tahap[1].count("Estimated time"), 1)
+        self.assertTrue(os.path.isfile(os.path.join(self.t.name, "H3 Output", "h3_raster_output_contoh_8.geojson")))
+
+    def test_jendela_hierarki(self):
+        muat()
+        from r2h3 import h3_hierarchy_builder as hb
+        g = muat().classFactory(Iface())._raster_to_h3_optimized(self.tif, 9, True, lambda s: None, None)
+        path = os.path.join(self.t.name, "h9.geojson")
+        g.to_file(path, driver="GeoJSON")
+        lapis = QgsVectorLayer(path, "h9", "ogr")
+        ditambah = []
+        semula = hb.iface
+
+        class I:
+            activeLayer = staticmethod(lambda: lapis)
+            addVectorLayer = staticmethod(lambda *a: ditambah.append(a))
+        import qgis.utils
+        utama, kabar = qgis.utils.iface, QMessageBox.information
+        hb.iface = qgis.utils.iface = I
+        QMessageBox.information = lambda *a: None
+        try:
+            d = hb.HierarchyDialog()
+            self.assertIn("Resolution: 9", d.log_area.toPlainText())
+            d.run_button.click()
+            t = time.time()
+            while d.cancel_button.text() != "Close" and time.time() - t < 40:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.assertIn("Hierarchy exported successfully", d.log_area.toPlainText())
+            self.assertEqual(len(ditambah), 1)
+            potret(d, "plugin-hierarki")
+        finally:
+            hb.iface, qgis.utils.iface, QMessageBox.information = semula, utama, kabar
 
     def test_konversi_lama(self):
         """The original converter and hierarchy builder, whichever h3 version is installed."""
@@ -93,9 +231,7 @@ class Qgis(unittest.TestCase):
         d.b2.setText("0,7")
         self.assertEqual(d.isian()["aturan"]["batas"][0], {"nilai": 0.2, "inklusif": True})
         gambar = os.environ.get("GAMBAR")
-        if gambar:
-            d.show()
-            d.grab().save(os.path.join(gambar, "plugin-isian.png"))
+        potret(d, "plugin-isian")
         d.mulai()
         t = time.time()
         while d.pekerja and time.time() - t < 60:
@@ -108,7 +244,7 @@ class Qgis(unittest.TestCase):
         lay = [x for x in QgsProject.instance().mapLayers().values() if "paket H3" in x.name()]
         self.assertEqual(lay[0].featureCount(), len(sel))
         if gambar:
-            d.grab().save(os.path.join(gambar, "plugin-selesai.png"))
+            potret(d, "plugin-selesai")
             from qgis.core import QgsMapRendererParallelJob, QgsMapSettings
             from qgis.PyQt.QtCore import QSize
             r = [x for x in QgsProject.instance().mapLayers().values() if x.name() == "contoh"]
@@ -150,11 +286,9 @@ class Qgis(unittest.TestCase):
         ulang = QgsVectorLayer(f"{gpkg}|layername=prioritas", "x", "ogr")
         self.assertEqual(ulang.renderer().type(), "categorizedSymbol")  # the colours are in the file
         self.assertTrue(buka_hasil(path, QgsProject())[2].endswith("contoh-2.gpkg"))
-        gambar = os.environ.get("GAMBAR")
-        if gambar:
-            d = KeteranganHasil(h, gpkg)
-            d.show()
-            d.grab().save(os.path.join(gambar, "plugin-hasil.png"))
+        d = KeteranganHasil(h, gpkg)
+        self.assertIn("bukan indeks risiko KRB resmi", d.teks.text())
+        potret(d, "plugin-hasil")
 
 
 if __name__ == "__main__":

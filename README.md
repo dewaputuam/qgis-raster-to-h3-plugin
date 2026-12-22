@@ -2,7 +2,7 @@
 
 Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with an optimized engine, real-time logging, and multi-resolution hierarchy aggregation.
 
-![Version](https://img.shields.io/badge/version-1.5-blue)
+![Version](https://img.shields.io/badge/version-1.6-blue)
 ![QGIS](https://img.shields.io/badge/QGIS-3.x-green)
 ![Python](https://img.shields.io/badge/Python-3.x-yellow)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -34,6 +34,11 @@ Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with 
 - Opens a result file (`.sik-hasil.gz`) of Analisis Detail or Analisis gabungan with the colours and legend of the dashboard
 - All layers go into **one GeoPackage** beside the file; sources, method and caveats are kept in the metadata of every layer
 - Nothing is sent or fetched: the plugin only reads the file you downloaded
+
+### Look (v1.6)
+- All windows share the look of the SIK dashboard and follow the light or dark theme of QGIS (`tampilan_sik.py`)
+- One **SIK button in the toolbar** opens the same functions as the *Plugins › Raster to H3* menu
+- Typeface: Inter, SIL Open Font License (`gambar/LICENSE-Inter-OFL.txt`)
 
 ### Hierarchy Builder
 - Aggregate child-level H3 hexagons up to any parent resolution
@@ -166,6 +171,11 @@ The tests that need QGIS are skipped when it is not installed.
 ---
 
 ## Changelog
+
+### v1.6 (2026-12-22)
+- Every window has the look of the SIK dashboard: logo, colours, cards, Inter typeface; dark when QGIS is dark
+- SIK icon in the Plugins menu, the plugin manager and on one toolbar button with all functions
+- Windows scroll on small screens; the wheel no longer changes values by accident
 
 ### v1.5 (2026-12-22)
 - New menu **Buka Hasil SIK…**: opens a result file of the SIK dashboard as coloured layers in one GeoPackage
