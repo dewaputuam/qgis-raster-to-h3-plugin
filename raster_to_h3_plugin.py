@@ -1,5 +1,5 @@
 """
-Raster to H3 Converter Plugin v1.7
+Raster to H3 Converter Plugin v1.8
 
 Deskripsi:
 Plugin QGIS untuk mengonversi data raster menjadi grid heksagonal Uber H3.
@@ -114,7 +114,7 @@ class RasterToH3Plugin:
 
     def show_about_dialog(self):
         d = ts.Jendela("Raster to H3 Converter", "", self.iface.mainWindow(), 540)
-        d.hidup(d.subjudul, lambda: tr("Versi {v}", v=ts.versi())).show()
+        d.hidup(d.subjudul, lambda: tr("Versi {v}", v=bahasa.versi())).show()
         d.kartu("Yang bisa dilakukan").addWidget(ts.label(
             "Mengonversi data raster menjadi grid heksagonal Uber H3, lengkap dengan hierarki multi-level dan ekspor GeoJSON, CSV, atau PostgreSQL.<br><br>"
             "Untuk dashboard <b>Sistem Informasi Kebencanaan (SIK)</b>: membuat paket bahaya H3 dari raster, dan membuka hasil analisis dashboard di QGIS.", bungkus=True))
@@ -197,7 +197,7 @@ class RasterToH3Plugin:
             resolusi = "".join(
                 f'<tr style="background:{t["lunak_sorot"] if 8 <= r <= 10 else t["kartu"]};"><td align="center">{r}</td><td>{angka(sisi)}</td><td>{angka(luas)}</td></tr>'
                 for r, (sisi, luas) in enumerate(ukuran))
-            help_panel.setHtml(bahasa.BANTUAN[bahasa.kini].format(resolusi=resolusi, versi=ts.versi(), **t))
+            help_panel.setHtml(bahasa.BANTUAN[bahasa.kini].format(resolusi=resolusi, versi=bahasa.versi(), **t))
         dialog.saat_ubah(isi_bantuan)
 
         bantuan = QWidget()

@@ -2,7 +2,7 @@
 
 Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with an optimized engine, real-time logging, and multi-resolution hierarchy aggregation.
 
-![Version](https://img.shields.io/badge/version-1.7-blue)
+![Version](https://img.shields.io/badge/version-1.8-blue)
 ![QGIS](https://img.shields.io/badge/QGIS-3.x-green)
 ![Python](https://img.shields.io/badge/Python-3.x-yellow)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -173,6 +173,9 @@ The tests that need QGIS are skipped when it is not installed.
 ---
 
 ## Changelog
+
+### v1.8 (2026-12-22)
+- Fixed: a hazard package named "1.4" as the version that made it; it now names the installed version
 
 ### v1.7 (2026-12-22)
 - Two languages, Indonesian and English, with ID | EN buttons in the header of every window

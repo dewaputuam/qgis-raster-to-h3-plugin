@@ -8,6 +8,9 @@ Two languages, Indonesian and English, for everything the plugin shows. The code
 Does not import QGIS, so paket_sik.py and hasil_sik.py can use it on their own; the button and the saved choice are in tampilan_sik.py.
 What comes out of a file (layer names, legends and method texts of the dashboard) is data and stays as it is.
 """
+import configparser
+import os
+
 BAHASA = ("id", "en")
 kini = "id"
 
@@ -15,6 +18,13 @@ kini = "id"
 def pilih(kode):
     global kini
     kini = kode if kode in BAHASA else "id"
+
+
+def versi():
+    """From metadata.txt, so that no window and no file can show an old number."""
+    c = configparser.ConfigParser(interpolation=None)
+    c.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "metadata.txt"), encoding="utf-8")
+    return c.get("general", "version", fallback="?")
 
 
 def tr(teks, **isi):

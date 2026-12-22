@@ -158,7 +158,7 @@ class Qgis(unittest.TestCase):
         """Every window: SIK logo, its files present, dark when QGIS is dark, never taller than the screen."""
         muat()
         import re
-        from r2h3 import tampilan_sik as ts
+        from r2h3 import bahasa, tampilan_sik as ts
         semula = QApplication.palette()
         try:
             for dasar, t in (("#f0f0f0", ts.TERANG), ("#2b2b2b", ts.GELAP)):
@@ -177,7 +177,7 @@ class Qgis(unittest.TestCase):
         finally:
             QApplication.setPalette(semula)
         self.assertEqual(ts.huruf(), "Inter")
-        self.assertRegex(ts.versi(), r"^\d+\.\d+$")
+        self.assertRegex(bahasa.versi(), r"^\d+\.\d+$")
         with open(os.path.join(AKAR, "gambar", "sik.svg")) as f:
             self.assertIn("#F5821F", f.read())  # the dashboard's own orange
 

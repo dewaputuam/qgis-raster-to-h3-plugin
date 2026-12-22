@@ -28,15 +28,14 @@ import numpy as np
 
 try:
     from . import h3_compat as h3c
-    from .bahasa import bil, tr
+    from .bahasa import bil, tr, versi
 except ImportError:  # run on its own (tests)
     import h3_compat as h3c
-    from bahasa import bil, tr
+    from bahasa import bil, tr, versi
 
 FORMAT = "sik-h3-bahaya"
 VERSI = 1
 EKSTENSI = ".sik-h3.gz"
-PEMBUAT = "Raster to H3 Converter 1.4"
 KELAS = ["Tidak terpapar", "Rendah", "Sedang", "Tinggi"]
 KOLOM = "h3,res,kelas,nilai"
 
@@ -434,7 +433,7 @@ def buat_paket(path_raster, keluaran, jenis, nama, aturan, sumber="", tanggal=""
         # the file name only: a full path would carry the name of the person's computer account
         "raster": {"nama": os.path.basename(path_raster)[:160], "sidik": sidik_berkas(path_raster), "pikselM": round(info["pikselM"], 1),
                    "epsg": info["epsg"], "lebar": info["lebar"], "tinggi": info["tinggi"], "band": band},
-        "dibuat": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "pembuat": PEMBUAT,
+        "dibuat": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "pembuat": f"Raster to H3 Converter {versi()}",
     }
     tulis_paket(keluaran, sel, kls, idx, ket)
     if progres:

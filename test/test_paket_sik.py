@@ -162,6 +162,8 @@ class Raster(unittest.TestCase):
         self.assertEqual((ket["jumlah"], ket["nama"], ket["resHalus"], ket["raster"]["nama"]), (len(s), "Uji paket", 11, "a.tif"))
         self.assertNotIn(self.t.name, json.dumps(ket))
         self.assertEqual(len(ket["raster"]["sidik"]), 64)
+        with open(os.path.join(os.path.dirname(ps.__file__), "metadata.txt"), encoding="utf-8") as m:
+            self.assertIn(f"\nversion={ket['pembuat'].split()[-1]}\n", m.read())  # the version that is installed
         s2, k2, i2, _ = ps.hitung_sel(f, ps.aturan_indeks())
         self.assertTrue((s == s2).all() and (k == k2).all() and (i == i2).all())
         self.assertFalse(os.path.exists(self.f("x" + ps.EKSTENSI + ".tmp")))

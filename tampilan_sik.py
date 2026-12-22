@@ -1,5 +1,4 @@
 """The look of the SIK dashboard for every window of the plugin: logo, colours (light and dark), typeface, cards and buttons, and the language button (texts: bahasa.py)."""
-import configparser
 import os
 
 from qgis.PyQt.QtCore import QEvent, QSize, Qt
@@ -29,13 +28,6 @@ def berkas(nama):
 
 def ikon(nama="ikon"):
     return QIcon(berkas(nama + ".svg"))
-
-
-def versi():
-    """From metadata.txt, so that no window can show an old number."""
-    c = configparser.ConfigParser(interpolation=None)
-    c.read(os.path.join(AKAR, "metadata.txt"), encoding="utf-8")
-    return c.get("general", "version", fallback="?")
 
 
 SETELAN = "sik/mode"  # "terang" or "gelap" when chosen with the button; absent: follow QGIS
