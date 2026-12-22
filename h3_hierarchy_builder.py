@@ -24,7 +24,7 @@ from qgis.PyQt.QtCore import QVariant
 from qgis.utils import iface
 from shapely.wkt import loads as load_wkt
 
-import h3
+from . import h3_compat as h3
 import json
 import numpy as np
 import geopandas as gpd
@@ -33,6 +33,15 @@ from collections import defaultdict
 from statistics import mode
 from scipy.stats import skew
 
+def majority(values):
+    """Most frequent value; a tie goes to the highest one (meant for class numbers: when in doubt, the higher hazard)."""
+    values = [v for v in values if v is not None and not np.isnan(v)]
+    if not values:
+        return float("nan")
+    u, n = np.unique(np.asarray(values, dtype=float), return_counts=True)
+    return float(u[n == n.max()][-1])
+
+
 def build_hierarchy(df, parent_level, stat_method="mean", progress_log=None):
     """
     Aggregates H3 child-level data to parent-level.
@@ -40,7 +49,7 @@ def build_hierarchy(df, parent_level, stat_method="mean", progress_log=None):
     Parameters:
         df (GeoDataFrame): Must contain 'h3_index' and 'value'
         parent_level (int): Desired H3 level to aggregate to
-        stat_method (str): Aggregation method ('mean', 'mode', 'min', 'max', 'skewness')
+        stat_method (str): Aggregation method ('mean', 'mode', 'majority', 'min', 'max', 'skewness')
 
     Returns:
         GeoDataFrame: Aggregated values with parent H3 index and geometry
@@ -70,6 +79,8 @@ def build_hierarchy(df, parent_level, stat_method="mean", progress_log=None):
                 agg = float(mode(values))
             except:
                 agg = float(np.mean(values))
+        elif stat_method == "majority":
+            agg = majority(values)
         elif stat_method == "min":
             agg = float(min(values))
         elif stat_method == "max":
@@ -396,7 +407,7 @@ class HierarchyDialog(QDialog):
         layout.addWidget(method_label)
 
         self.method_combo = QComboBox()
-        self.method_combo.addItems(["mean", "mode", "min", "max", "skewness"])
+        self.method_combo.addItems(["mean", "mode", "majority", "min", "max", "skewness"])
         layout.addWidget(self.method_combo)
 
         # --- Output settings ---
@@ -501,7 +512,7 @@ class HierarchyDialog(QDialog):
                 self.log_area.append(f"💾 File size: {size_mb:.2f} MB")
 
             gdf = load_layer_from_qgis(layer)
-            import h3
+            from . import h3_compat as h3
             base_level = h3.h3_get_resolution(gdf.iloc[0]["h3_index"])
             bounds = gdf.total_bounds
             value_col = gdf["value"]
@@ -558,7 +569,7 @@ class HierarchyDialog(QDialog):
             # Feature stats
             from .h3_hierarchy_builder import load_layer_from_qgis
             gdf = load_layer_from_qgis(layer)
-            import h3
+            from . import h3_compat as h3
             base_level = h3.h3_get_resolution(gdf.iloc[0]["h3_index"])
             bounds = gdf.total_bounds
             value_col = gdf["value"]
@@ -670,7 +681,7 @@ class HierarchyWorker(QRunnable):
         from .h3_hierarchy_builder import load_layer_from_qgis, generate_hierarchy_levels, export_to_gpkg_with_qml
         try:
             gdf = load_layer_from_qgis(self.layer)
-            import h3
+            from . import h3_compat as h3
             self.signals.log.emit(f"✔ Loaded layer with {len(gdf)} features at H3 level {h3.h3_get_resolution(gdf.iloc[0]['h3_index'])}")
             self.signals.log.emit(f"🔁 Generating hierarchy: {self.parent} parent(s) using '{self.method}'")
             def composite_logger(msg_or_percent):

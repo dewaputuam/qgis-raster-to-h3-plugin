@@ -1,12 +1,12 @@
 """
-Raster to H3 Converter Plugin v1.3
+Raster to H3 Converter Plugin v1.4
 
 Deskripsi:
 Plugin QGIS untuk mengonversi data raster menjadi grid heksagonal Uber H3.
 Mendukung output GeoJSON/CSV, optimized chunked-vectorized engine,
 multi-level hierarchy builder dengan auto-styling, dan export ke PostgreSQL.
 
-Terakhir diperbarui: 2025-02-12
+Terakhir diperbarui: 2026-12-22
 Dibuat oleh: Dewa Putu Adikarma Mandala
 AI-assisted by: ChatGPT (GPT-4o) & Claude (Anthropic)
 """
@@ -20,22 +20,27 @@ from qgis.PyQt.QtWidgets import (
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtCore import Qt
 from qgis.core import QgsVectorLayer, QgsProject, QgsRasterLayer
-from .h3_hierarchy_builder import load_h3_file, build_hierarchy
 import os
 import platform
-import rasterio
-from rasterio.warp import transform as warp_transform
-import h3
-import numpy as np
-import geopandas as gpd
-from shapely.geometry import shape
 import csv
 import datetime
+import numpy as np
+try:
+    import rasterio
+    from rasterio.warp import transform as warp_transform
+    import geopandas as gpd
+    from shapely.geometry import shape
+    from . import h3_compat as h3
+    from .h3_hierarchy_builder import load_h3_file, build_hierarchy
+except ImportError:
+    # Missing libraries must not keep the plugin from loading: run() is what offers to install them
+    rasterio = warp_transform = gpd = shape = h3 = load_h3_file = build_hierarchy = None
 
 class RasterToH3Plugin:
     def __init__(self, iface):
         self.iface = iface
         self.action = None
+        self.paket_action = None
         self.about_action = None
         self.total_pixels = None
         self.valid_pixels = None
@@ -47,13 +52,27 @@ class RasterToH3Plugin:
         self.action = QAction(QIcon(self.icon_path), "Convert Raster to H3", self.iface.mainWindow())
         self.action.triggered.connect(self.run)
         self.iface.addPluginToMenu("Raster to H3", self.action)
+        self.paket_action = QAction(QIcon(self.icon_path), "Paket Bahaya SIK (H3)…", self.iface.mainWindow())
+        self.paket_action.triggered.connect(self.run_paket)
+        self.iface.addPluginToMenu("Raster to H3", self.paket_action)
         self.about_action = QAction(QIcon(self.icon_path), "About Raster to H3", self.iface.mainWindow())
         self.about_action.triggered.connect(self.show_about_dialog)
         self.iface.addPluginToMenu("Raster to H3", self.about_action)
 
     def unload(self):
         self.iface.removePluginMenu("Raster to H3", self.action)
+        self.iface.removePluginMenu("Raster to H3", self.paket_action)
         self.iface.removePluginMenu("Raster to H3", self.about_action)
+
+    def run_paket(self):
+        """Window that writes one hazard raster as a compact H3 package for the SIK dashboard."""
+        try:
+            from .paket_dialog import PaketDialog
+        except ImportError as e:
+            QMessageBox.warning(None, "Library belum lengkap",
+                                f"{e}\n\nJalankan dulu menu \"Convert Raster to H3\": plugin akan menawarkan pemasangan library yang kurang.")
+            return
+        PaketDialog(self.iface.mainWindow()).exec_()
 
     def show_about_dialog(self):
         from qgis.PyQt.QtWidgets import QDialog, QVBoxLayout, QLabel, QDialogButtonBox
@@ -64,8 +83,9 @@ class RasterToH3Plugin:
             "<h3>Raster to H3 Converter</h3>"
             "<p>Mengonversi data raster menjadi grid heksagonal Uber H3.<br>"
             "Mendukung output GeoJSON/CSV, optimized chunked-vectorized engine,<br>"
-            "multi-level hierarchy builder, dan export ke PostgreSQL.</p>"
-            "<p><b>Version:</b> 1.3<br>"
+            "multi-level hierarchy builder, export ke PostgreSQL,<br>"
+            "dan paket bahaya H3 untuk dashboard SIK.</p>"
+            "<p><b>Version:</b> 1.4<br>"
             "<b>Developer:</b> Dewa Putu Adikarma Mandala<br>"
             "<b>AI-assisted by:</b> ChatGPT (GPT-4o) &amp; Claude (Anthropic)</p>"
         )
@@ -227,10 +247,10 @@ class RasterToH3Plugin:
             </ul>
             <hr>
             <p style="color:#888; font-size:10px;">
-                <b>Plugin:</b> Raster to H3 Converter v1.3<br>
+                <b>Plugin:</b> Raster to H3 Converter v1.4<br>
                 <b>Developer:</b> Dewa Putu Adikarma Mandala<br>
                 <b>AI-assisted by:</b> ChatGPT (GPT-4o) &amp; Claude (Anthropic)<br>
-                <b>H3 Library:</b> Uber H3 v3<br>
+                <b>H3 Library:</b> Uber H3 v3 / v4<br>
                 <b>Engine:</b> Chunked vectorized (NumPy + Pandas)
             </p>
         """)

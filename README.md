@@ -2,7 +2,7 @@
 
 Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with an optimized engine, real-time logging, and multi-resolution hierarchy aggregation.
 
-![Version](https://img.shields.io/badge/version-1.3-blue)
+![Version](https://img.shields.io/badge/version-1.4-blue)
 ![QGIS](https://img.shields.io/badge/QGIS-3.x-green)
 ![Python](https://img.shields.io/badge/Python-3.x-yellow)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -24,9 +24,15 @@ Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with 
 - Vectorized CSV export using pandas (replaces slow row-by-row iteration)
 - Progress feedback at every processing stage — no more "stuck at 100%" ambiguity
 
+### Hazard Package for the SIK Dashboard (v1.4)
+- Turns a hazard raster into **one small file** (`.sik-h3.gz`) that the SIK dashboard imports
+- Each cell gets the class (Rendah / Sedang / Tinggi) that covers **most of it**; a tie goes to the higher class
+- Large cells where the class is uniform, small cells along class borders
+- Carries its source, date, class bounds and the SHA-256 of the raster
+
 ### Hierarchy Builder
 - Aggregate child-level H3 hexagons up to any parent resolution
-- Supported statistics: `mean`, `median`, `sum`, `min`, `max`, `std`, `count`, `skewness`
+- Supported statistics: `mean`, `median`, `sum`, `min`, `max`, `std`, `count`, `skewness`, `majority`
 - Stores child H3 indices and values per parent for traceability
 - Outputs result as GeoJSON with parent-level hexagons
 
@@ -97,6 +103,8 @@ The plugin will attempt to auto-install missing dependencies on first run via `p
 pip install h3 geopandas rasterio shapely pyproj pandas requests scipy psycopg2
 ```
 
+Both h3 version 3 and version 4 work.
+
 ---
 
 ## Usage
@@ -120,9 +128,34 @@ pip install h3 geopandas rasterio shapely pyproj pandas requests scipy psycopg2
 3. Choose target parent resolution and aggregation method
 4. Run — the aggregated layer will be saved and added to canvas
 
+### Hazard Package (SIK)
+1. Open **Paket Bahaya SIK (H3)** from the plugin menu
+2. Choose the raster and band, the hazard type, and a name, source and date for the model
+3. Set the class rules: which values are not exposed, and where Sedang and Tinggi begin
+4. Keep the suggested resolutions unless there is a reason to change them, and choose where to save the file
+5. Run. The window lists the hectares per class in the grid and in the raster side by side
+6. In the dashboard: **Kelola Data › Sumber Data › Model Data Bahaya › Atur › Impor paket H3** (needs a "bidang" account)
+
+Good to know:
+- The raster must have a coordinate system. If it comes in several tiles, build a virtual raster first (**Raster › Miscellaneous › Build Virtual Raster**).
+- On smooth rasters the class areas barely change; on very noisy ones the majority rule can shift them by a few per cent. Check the two columns of hectares.
+- Thin gaps between large and small cells on the map are only in the drawing; no point falls between cells.
+
+### Tests
+```bash
+python -m unittest discover -s test
+```
+The tests that need QGIS are skipped when it is not installed.
+
 ---
 
 ## Changelog
+
+### v1.4 (2026-12-22)
+- New window **Paket Bahaya SIK (H3)**: hazard raster to a package for the SIK dashboard
+- Works with h3 version 4 as well as version 3; v1.3 failed with version 4, which `pip` installs today
+- New hierarchy method `majority` (a tie goes to the higher value)
+- The plugin loads even when a library is missing, so it can offer to install it
 
 ### v1.3 (2025-02-12)
 - Optimized chunked-vectorized engine with 5-stage pipeline and per-stage timing
