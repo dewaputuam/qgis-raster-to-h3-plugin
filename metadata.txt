@@ -1,13 +1,32 @@
 [general]
 name=Raster to H3 Converter
-description=Convert raster data into Uber H3 hexagonal polygons with optimized chunked-vectorized engine. Supports multi-level hierarchy aggregation, GeoJSON/CSV export, PostgreSQL export, NoData-aware processing, dynamic time estimation, and automatic dependency handling.
-version=1.3
+description=Convert raster data into Uber H3 hexagonal polygons with optimized chunked-vectorized engine. Makes hazard packages (majority class per cell) for the SIK dashboard and opens its analysis results. Supports multi-level hierarchy aggregation, GeoJSON/CSV export, PostgreSQL export, NoData-aware processing, dynamic time estimation, and automatic dependency handling.
+version=1.8
+icon=icon.png
 qgisMinimumVersion=3.0
 
 author=Dewa Putu Adikarma Mandala
 email=dputu56@gmail.com
 
 changelog=
+  v1.8 (2026-12-22):
+  - Fixed: a hazard package named "1.4" as the version that made it; it now names the installed version
+  v1.7 (2026-12-22):
+  - Two languages: ID | EN buttons in the header of every window change all windows and menus at once; the choice is remembered (Indonesian at first)
+  - Light/dark button in the header of every window; the choice is remembered, without a choice the windows follow QGIS
+  - Fixed: pixel size, suggested level and cell area of rasters in degrees (was 0.00 m and always level 15)
+  - Fixed: the colour palette chosen in the hierarchy window is now used, and more than 5 classes no longer repeat colours
+  v1.6 (2026-12-22):
+  - Every window has the look of the SIK dashboard (logo, colours, cards, Inter typeface), dark when QGIS is dark
+  - SIK icon in the Plugins menu, the plugin manager and on one toolbar button with all functions
+  - Windows scroll on small screens; the wheel no longer changes values by accident
+  v1.5 (2026-12-22):
+  - New menu "Buka Hasil SIK": opens a result file of the SIK dashboard as coloured layers in one GeoPackage
+  v1.4 (2026-12-22):
+  - New window "Paket Bahaya SIK (H3)": hazard raster to one small file for the SIK dashboard
+  - Works with h3 version 4 as well as version 3 (v1.3 failed with version 4)
+  - New hierarchy method "majority" (most common value, a tie goes to the higher value)
+  - The plugin now loads when a library is missing, so it can offer to install it
   v1.3 (2025-02-12):
   - Optimized chunked-vectorized engine (NoData pixels skipped automatically)
   - PostgreSQL export with upsert support
@@ -41,10 +60,10 @@ homepage=https://dewaputuam.com
 tracker=https://github.com/dewaputra/raster-to-h3-plugin/issues
 repository=https://github.com/dewaputra/raster-to-h3-plugin
 
-tags=raster,h3,hexagon,geospatial,converter,plugin,qgis,tool,hierarchy,skewness,postgresql,optimized
+tags=raster,h3,hexagon,geospatial,converter,plugin,qgis,tool,hierarchy,skewness,majority,hazard,postgresql,optimized
 category=Raster
 experimental=False
 deprecated=False
-lastUpdated=2025-02-12
+lastUpdated=2026-12-22
 pluginSize=~75 KB
 credits=Developed by Dewa Putu Adikarma Mandala, AI-assisted by ChatGPT (GPT-4o) & Claude (Anthropic).
