@@ -13,7 +13,8 @@ try:
     from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsSettings, QgsVectorLayer
     from qgis.PyQt.QtCore import QCoreApplication, QSettings
     from qgis.PyQt.QtGui import QColor, QPalette
-    from qgis.PyQt.QtWidgets import QApplication, QComboBox, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QTextEdit
+    from qgis.PyQt.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QTextEdit, QWidget
+    from qgis.PyQt.QtWidgets import QAbstractButton
     ADA = True
 except ImportError:
     ADA = False
@@ -67,6 +68,42 @@ def potret(d, nama):
         d.grab().save(os.path.join(os.environ["GAMBAR"], nama + ".png"))
 
 
+TETAP = {"", "ID", "EN", "Bahasa Indonesia", "English", "Raster", "Band", "Host", "Port", "Database", "Schema", "Minimum", "Plasma", "Viridis", "Magma", "Cividis",
+         "Tsunami", "Raster to H3 Converter"}  # the same in both languages
+
+
+def teks_jendela(d):
+    """Every fixed text a person can see in a window; what is data (asli) is left out."""
+    hasil = []
+    for w in [d, *d.findChildren(QWidget)]:
+        if w.property("asli"):
+            continue
+        hasil += [w.windowTitle(), w.toolTip(), w.accessibleName()]
+        if isinstance(w, (QLabel, QAbstractButton)):
+            hasil.append(w.text())
+        elif isinstance(w, QLineEdit):
+            hasil.append(w.placeholderText())
+        elif isinstance(w, QComboBox):
+            hasil += [w.itemText(i) for i in range(w.count())]
+    return hasil
+
+
+def dua_bahasa(uji, d, nama):
+    """The ID | EN buttons of an open window: every text has its English, and going back gives exactly the first texts again."""
+    from r2h3 import bahasa
+    potret(d, nama)
+    awal = teks_jendela(d)
+    uji.assertEqual([t for t in awal if t not in TETAP and t not in bahasa.KAMUS], [], nama)
+    d.t_bahasa["en"].click()
+    try:
+        uji.assertEqual((bahasa.kini, d.t_bahasa["en"].isChecked(), d.t_bahasa["id"].isChecked()), ("en", True, False))
+        uji.assertEqual(teks_jendela(d), [bahasa.KAMUS.get(t, t) for t in awal], nama)
+        potret(d, nama + "-en")
+    finally:
+        d.t_bahasa["id"].click()
+    uji.assertEqual(teks_jendela(d), awal, nama)
+
+
 class Dijalankan:
     """Stands in for exec_(): runs `langkah(window)` instead of waiting for a person."""
 
@@ -92,7 +129,7 @@ class Qgis(unittest.TestCase):
         QSettings.setDefaultFormat(QSettings.IniFormat)
         QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, cls.setelan.name)
         QCoreApplication.setOrganizationName("uji-r2h3")
-        QgsSettings().remove("sik/mode")
+        QgsSettings().remove("sik")
         from test_paket_sik import medan, raster
         cls.t = tempfile.TemporaryDirectory()
         cls.tif = raster(os.path.join(cls.t.name, "contoh.tif"), medan(90, 110))
@@ -109,8 +146,13 @@ class Qgis(unittest.TestCase):
         self.assertFalse(i.bilah[0].icon().pixmap(24, 24).isNull())
         self.assertEqual([a.text() for a in i.bilah[0].menu().actions()], i.menu)
         self.assertTrue(all(not a.icon().pixmap(16, 16).isNull() for a in p.aksi))
+        from r2h3 import tampilan_sik as ts
+        ts.ganti_bahasa("en")
+        self.assertEqual([a.text() for a in p.aksi], ["Convert Raster to H3", "SIK Hazard Package (H3)…", "Open SIK Results…", "About Raster to H3"])
+        ts.ganti_bahasa("id")
+        self.assertEqual([a.text() for a in p.aksi], i.menu)
         p.unload()
-        self.assertEqual((i.menu, i.bilah), ([], []))
+        self.assertEqual((i.menu, i.bilah, ts.PENDENGAR), ([], [], []))
 
     def test_tampilan(self):
         """Every window: SIK logo, its files present, dark when QGIS is dark, never taller than the screen."""
@@ -145,9 +187,10 @@ class Qgis(unittest.TestCase):
         from r2h3 import tampilan_sik as ts
         asal, lain = ts.tema_qgis(), ts.GELAP if ts.tema_qgis() is ts.TERANG else ts.TERANG
         a, b, isi = ts.Jendela("A"), ts.Jendela("B"), []
-        a.saat_tema(lambda t: isi.append(t["nama"]))
+        a.saat_ubah(lambda t: isi.append(t["nama"]))
         a.show()
         b.show()
+        isi[:] = isi[:1]  # showing the window writes its texts once more
         try:
             a.t_mode.click()
             self.assertTrue(a.t is b.t is lain)
@@ -163,6 +206,21 @@ class Qgis(unittest.TestCase):
             a.close()
             b.close()
 
+    def test_tanya(self):
+        """The yes/no box has buttons in the plugin's language."""
+        muat()
+        from r2h3 import bahasa, tampilan_sik as ts
+        lihat = []
+        QMessageBox.exec_ = lambda m: lihat.append([m.button(b).text() for b in (QMessageBox.Yes, QMessageBox.No)]) or QMessageBox.Yes
+        try:
+            self.assertTrue(ts.tanya(None, "a", "b"))
+            bahasa.pilih("en")
+            ts.tanya(None, "a", "b")
+        finally:
+            bahasa.pilih("id")
+            del QMessageBox.exec_
+        self.assertEqual(lihat, [["Ya", "Tidak"], ["Yes", "No"]])
+
     def test_jendela_konversi(self):
         """The converter from its window: choose, process, close; and About."""
         p = muat().classFactory(Iface())
@@ -170,14 +228,24 @@ class Qgis(unittest.TestCase):
 
         def langkah(d):
             tahap.append(d.windowTitle())
-            if "Parameters" not in d.windowTitle():
-                return potret(d, "plugin-tentang")
+            if d.windowTitle() != "Ubah Raster ke H3":
+                return dua_bahasa(self, d, "plugin-tentang")
             d.findChild(QComboBox).setCurrentText("contoh")
             d.findChild(QSlider).setValue(8)
-            potret(d, "plugin-konversi")
-            next(b for b in d.findChildren(QPushButton) if b.text() == "Process").click()
-            tahap.append(d.gulungan.findChild(QTextEdit).toPlainText())
+            catatan = d.gulungan.findChild(QTextEdit)
+            tahap.append(catatan.toPlainText())
+            dua_bahasa(self, d, "plugin-konversi")
+            self.assertEqual(catatan.toPlainText(), tahap[-1])
+            next(b for b in d.findChildren(QPushButton) if b.text() == "Proses").click()
+            tahap.append(catatan.toPlainText())
             potret(d, "plugin-konversi-selesai")
+            # the summary on top changes language, what the process wrote stays
+            d.t_bahasa["en"].click()
+            self.assertTrue(catatan.toPlainText().startswith("Raster summary\nPixel size: ±30 m"))
+            self.assertIn("Berkas hasil tersimpan", catatan.toPlainText())
+            self.assertIn("Cell size per resolution", d.badan.itemAt(1).widget().findChild(QTextEdit).toPlainText())
+            d.t_bahasa["id"].click()
+            self.assertEqual(catatan.toPlainText(), tahap[-1])
             d.t_mode.click()  # while the window is open, with a filled log and the help panel
             self.assertIn(d.t["lunak_sorot"], d.badan.itemAt(1).widget().findChild(QTextEdit).toHtml())
             potret(d, "plugin-konversi-ganti")
@@ -186,20 +254,24 @@ class Qgis(unittest.TestCase):
         def galat(*a):  # a message box would wait for a click for ever
             raise AssertionError(a[-1])
 
-        tanya, kritis, cari = QMessageBox.question, QMessageBox.critical, importlib.util.find_spec
+        from r2h3 import tampilan_sik as ts
+        tanya, kritis, cari = ts.tanya, QMessageBox.critical, importlib.util.find_spec
         QMessageBox.critical = galat
-        QMessageBox.question = lambda *a: QMessageBox.No  # "open the Hierarchy Builder?"
+        ts.tanya = lambda *a: False  # "open the Hierarchy Builder?"
         importlib.util.find_spec = lambda n, *a: True if n == "psycopg2" else cari(n, *a)  # only needed for the PostgreSQL export
         try:
             with Dijalankan(langkah):
                 p.run()
                 p.show_about_dialog()
         finally:
-            QMessageBox.question, QMessageBox.critical, importlib.util.find_spec = tanya, kritis, cari
-        self.assertEqual(tahap[0], "Raster to H3 Parameters")
-        self.assertIn("Output file saved", tahap[1])
-        self.assertIn("Estimated time for level 8", tahap[1])
-        self.assertEqual(tahap[1].count("Estimated time"), 1)
+            ts.tanya, QMessageBox.critical, importlib.util.find_spec = tanya, kritis, cari
+        self.assertEqual(tahap[0], "Ubah Raster ke H3")
+        # a raster in degrees: its pixels in metres, and a level that suits them (was "0.00 m" and always level 15)
+        self.assertIn("Ukuran piksel: ±30 m (8", tahap[1])
+        self.assertIn("minimal 9, maksimal 15, paling cocok 11", tahap[1])
+        self.assertRegex(tahap[1], r"Luas satu sel level 8 di lokasi raster: ±0,\d\d km²")
+        self.assertIn("Berkas hasil tersimpan", tahap[2])
+        self.assertEqual(tahap[2].count("Perkiraan waktu level 8"), 1)
         self.assertTrue(os.path.isfile(os.path.join(self.t.name, "H3 Output", "h3_raster_output_contoh_8.geojson")))
 
     def test_jendela_hierarki(self):
@@ -221,13 +293,20 @@ class Qgis(unittest.TestCase):
         QMessageBox.information = lambda *a: None
         try:
             d = hb.HierarchyDialog()
-            self.assertIn("Resolution: 9", d.log_area.toPlainText())
+            self.assertIn("Resolusi: 9", d.log_area.toPlainText())
+            dua_bahasa(self, d, "plugin-hierarki-awal")
+            d.colormap_combo.setCurrentIndex(d.colormap_combo.findData("viridis"))
             d.run_button.click()
             t = time.time()
-            while d.cancel_button.text() != "Close" and time.time() - t < 40:
+            while d.cancel_button.text() != "Tutup" and time.time() - t < 40:
                 self.app.processEvents()
                 time.sleep(0.01)
-            self.assertIn("Hierarchy exported successfully", d.log_area.toPlainText())
+            self.assertIn("Hierarki selesai dibuat.", d.log_area.toPlainText())
+            with open(d.output_path.replace(".gpkg", ".qml"), encoding="utf-8") as f:
+                qml = f.read()
+            self.assertIn('v="68,1,84,255"', qml)  # the palette that was chosen, from its first colour to its last
+            self.assertIn('v="253,231,36,255"', qml)
+            self.assertNotIn('v="153,255,153,255"', qml)
             self.assertEqual(len(ditambah), 1)
             potret(d, "plugin-hierarki")
         finally:
@@ -265,7 +344,9 @@ class Qgis(unittest.TestCase):
         d.b2.setText("0,7")
         self.assertEqual(d.isian()["aturan"]["batas"][0], {"nilai": 0.2, "inklusif": True})
         gambar = os.environ.get("GAMBAR")
-        potret(d, "plugin-isian")
+        dua_bahasa(self, d, "plugin-isian")
+        self.assertIn("±30 m, EPSG 4326", d.info.text())
+        self.assertEqual((d.raster.currentText(), d.nama.text()), ("contoh", "Inundasi Tsunami BMKG"))
         d.mulai()
         t = time.time()
         while d.pekerja and time.time() - t < 60:
@@ -322,7 +403,8 @@ class Qgis(unittest.TestCase):
         self.assertTrue(buka_hasil(path, QgsProject())[2].endswith("contoh-2.gpkg"))
         d = KeteranganHasil(h, gpkg)
         self.assertIn("bukan indeks risiko KRB resmi", d.teks.text())
-        potret(d, "plugin-hasil")
+        dua_bahasa(self, d, "plugin-hasil")
+        self.assertIn("Sumber data:", d.teks.text())
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ from shapely.wkt import loads as load_wkt
 
 from . import h3_compat as h3
 from . import tampilan_sik as ts
+from .bahasa import bil, tr
 import json
 import numpy as np
 import geopandas as gpd
@@ -67,7 +68,7 @@ def build_hierarchy(df, parent_level, stat_method="mean", progress_log=None):
         if progress_log and idx % 1000 == 0:
             percent = int((idx + 1) / len(df) * 100)
             progress_log(percent)
-            progress_log(f"Aggregating row {idx + 1}/{len(df)} to parent level {parent_level}")
+            progress_log(tr("Baris {i}/{n} ke level {r}", i=bil(idx + 1), n=bil(len(df)), r=parent_level))
 
     parent_result = {}
     for parent, values in agg_map.items():
@@ -122,21 +123,21 @@ def load_h3_file(filepath):
         GeoDataFrame: Loaded data with required columns 'h3_index' and 'value'.
     """
     if not os.path.exists(filepath):
-        raise FileNotFoundError(f"File not found: {filepath}")
+        raise FileNotFoundError(tr("Berkas tidak ditemukan: {path}", path=filepath))
 
     ext = os.path.splitext(filepath)[1].lower()
 
     if ext == ".geojson":
         gdf = gpd.read_file(filepath)
         if "h3_index" not in gdf.columns or "value" not in gdf.columns:
-            raise ValueError("GeoJSON must contain 'h3_index' and 'value' columns")
+            raise ValueError(tr("Berkas harus punya kolom 'h3_index' dan 'value'."))
         return gdf
 
     elif ext == ".csv":
         import pandas as pd
         df = pd.read_csv(filepath)
         if "h3_index" not in df.columns or "value" not in df.columns:
-            raise ValueError("CSV must contain 'h3_index' and 'value' columns")
+            raise ValueError(tr("Berkas harus punya kolom 'h3_index' dan 'value'."))
 
         geometries = []
         for h3_index in df["h3_index"]:
@@ -151,7 +152,7 @@ def load_h3_file(filepath):
         return gdf
 
     else:
-        raise ValueError("Unsupported file format. Use .geojson or .csv")
+        raise ValueError(tr("Jenis berkas tidak didukung. Pakai .geojson atau .csv"))
 def load_layer_from_qgis(layer):
     """
     Converts a QgsVectorLayer (already loaded in QGIS) into a GeoDataFrame compatible with H3 hierarchy processing.
@@ -163,12 +164,12 @@ def load_layer_from_qgis(layer):
         GeoDataFrame: Must include 'h3_index' and 'value' columns and geometry.
     """
     if not layer or not layer.isValid():
-        raise ValueError("Invalid or missing vector layer.")
+        raise ValueError(tr("Layer tidak terbaca."))
 
     h3_idx_idx = layer.fields().indexFromName("h3_index")
     value_idx = layer.fields().indexFromName("value")
     if h3_idx_idx == -1 or value_idx == -1:
-        raise ValueError("Layer must contain 'h3_index' and 'value' fields.")
+        raise ValueError(tr("Layer harus punya kolom 'h3_index' dan 'value'."))
 
     features = layer.getFeatures()
     records = []
@@ -203,7 +204,7 @@ def generate_hierarchy_levels(df, parent_levels=0, stat_method="mean", progress_
         return h3.h3_get_resolution(h3_index)
 
     if df.empty:
-        raise ValueError("Input dataframe is empty.")
+        raise ValueError(tr("Data masukan kosong."))
 
     base_level = level_of(df.iloc[0]["h3_index"])
     results = {base_level: df.copy()}
@@ -297,22 +298,20 @@ def export_to_gpkg_with_qml(
     breaks = np.array(breaks)
     # Colormap logic
     if colormap_name == "pastel_rgy":
-        color_list = [
-            "153,255,153,255",  # green
-            "204,255,153,255",
-            "255,255,153,255",  # yellow
-            "255,204,153,255",
-            "255,153,153,255"   # red
-        ]
+        # green, yellow, red, and the steps between them for any number of classes
+        jangkar = np.array([(153, 255, 153), (204, 255, 153), (255, 255, 153), (255, 204, 153), (255, 153, 153)], dtype=float)
         def get_custom_color(i, n):
-            return color_list[i % len(color_list)]
+            x = i / max(1, n - 1) * (len(jangkar) - 1)
+            return ",".join(str(int(round(np.interp(x, range(len(jangkar)), jangkar[:, k])))) for k in range(3)) + ",255"
     else:
-        from matplotlib import cm
-        cmap = cm.get_cmap(colormap_name)
+        try:
+            from matplotlib import colormaps
+            cmap = colormaps[colormap_name]
+        except ImportError:  # matplotlib before 3.5
+            from matplotlib import cm
+            cmap = cm.get_cmap(colormap_name)
         def get_custom_color(i, n):
-            rgba = cmap(i / max(1, n))
-            rgb = tuple(int(255 * c) for c in rgba[:3])
-            return f"{rgb[0]},{rgb[1]},{rgb[2]},255"
+            return ",".join(str(int(255 * c)) for c in cmap(i / max(1, n - 1))[:3]) + ",255"
     # For equal interval, n_classes = len(breaks)-1
     class_ranges = []
     actual_n_classes = len(breaks) - 1
@@ -347,7 +346,7 @@ def export_to_gpkg_with_qml(
                 value_filter = f'"value" >= {vmin_c} AND "value" <= {vmax_c}'
             else:
                 value_filter = f'"value" > {vmin_c} AND "value" <= {vmax_c}'
-            label = f"Level {level} - Class {j+1}"
+            label = tr("Level {r} - Kelas {k}", r=level, k=j + 1)
             rule_attrs = {
                 "symbol": str(symbol_id),
                 "filter": f'"{column}" = {level} AND {value_filter}',
@@ -370,18 +369,22 @@ from qgis.PyQt.QtCore import Qt
 # --- Hierarchy Dialog for QGIS Plugin UI ---
 class HierarchyDialog(ts.Jendela):
     def __init__(self, parent=None):
-        super().__init__("H3 Hierarchy Builder", "Aggregates H3 cells to parent levels", parent, 620)
+        super().__init__("Hierarki H3", "Menggabungkan sel H3 ke tingkat di atasnya", parent, 620)
+        self.data = None  # what is known of the active layer
+        self.kepala_log = ""
 
         tingkat = ts.formulir()
         self.parent_spin = QSpinBox()
         self.parent_spin.setMinimum(0)
         self.parent_spin.setMaximum(15)
         self.parent_spin.setValue(2)
-        tingkat.addRow("Number of parent levels", self.parent_spin)
+        tingkat.addRow("Jumlah tingkat di atasnya", self.parent_spin)
         self.method_combo = QComboBox()
-        self.method_combo.addItems(["mean", "mode", "majority", "min", "max", "skewness"])
-        tingkat.addRow("Aggregation method", self.method_combo)
-        self.kartu("Hierarchy levels").addLayout(tingkat)
+        for teks, cara in (("Rata-rata", "mean"), ("Modus", "mode"), ("Mayoritas (bila seri: nilai tertinggi)", "majority"), ("Minimum", "min"),
+                           ("Maksimum", "max"), ("Kemencengan (skewness)", "skewness")):
+            self.method_combo.addItem(teks, cara)
+        tingkat.addRow("Cara menggabungkan", self.method_combo)
+        self.kartu("Tingkat hierarki").addLayout(tingkat)
 
         warna = ts.formulir()
         self.class_spin = QSpinBox()
@@ -390,70 +393,75 @@ class HierarchyDialog(ts.Jendela):
         self.class_spin.setValue(5)
         warna.addRow("Jumlah kelas", self.class_spin)
         self.colormap_combo = QComboBox()
-        self.colormap_combo.addItems(["pastel_rgy", "plasma", "viridis", "magma", "cividis", "RdYlGn"])
-        self.colormap_combo.setCurrentText("pastel_rgy")
+        for teks, palet in (("Hijau, kuning, merah (pastel)", "pastel_rgy"), ("Plasma", "plasma"), ("Viridis", "viridis"), ("Magma", "magma"),
+                            ("Cividis", "cividis"), ("Merah, kuning, hijau (RdYlGn)", "RdYlGn")):
+            self.colormap_combo.addItem(teks, palet)
         warna.addRow("Palet warna", self.colormap_combo)
-        self.kartu("Style classification").addLayout(warna)
+        self.kartu("Kelas warna").addLayout(warna)
 
         self.output_path = None
         self.output_box = QHBoxLayout()
-        self.output_checkbox = QCheckBox("Custom Output Path")
+        self.output_checkbox = QCheckBox("Pilih sendiri tempat menyimpan")
         self.output_checkbox.stateChanged.connect(self.toggle_output_selection)
-        self.output_button = ts.tombol("Select Output File (.gpkg)")
+        self.output_button = ts.tombol("Pilih berkas (.gpkg)…")
         self.output_button.setEnabled(False)
         self.output_button.clicked.connect(self.choose_output_path)
         self.output_box.addWidget(self.output_checkbox, 1)
         self.output_box.addWidget(self.output_button)
-        self.kartu("Output settings").addLayout(self.output_box)
+        self.kartu("Penyimpanan").addLayout(self.output_box)
 
         self.log_area = QTextEdit()
         self.log_area.setReadOnly(True)
         self.log_area.setMinimumHeight(170)
         self.progress_bar = ts.batang()
         self.progress_bar.setVisible(False)
-        catatan = self.kartu("Process log")
+        catatan = self.kartu("Catatan proses")
         catatan.addWidget(self.progress_bar)
         catatan.addWidget(self.log_area)
 
-        self.cancel_button = ts.tombol("Cancel")
+        self.cancel_button = ts.tombol("Batalkan")
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self.cancel_process)
-        self.run_button = ts.tombol("Run Hierarchy Extraction", utama=True)
+        self.run_button = ts.tombol("Buat hierarki", utama=True)
         self.run_button.clicked.connect(self.run_extraction)
         self.kaki.addWidget(self.cancel_button)
         self.kaki.addWidget(self.run_button)
 
         # --- Load metadata summary on dialog init ---
         self.load_metadata_summary()
+        self.saat_ubah(lambda _: self.tampilkan_ringkasan())
 
     def load_metadata_summary(self):
-        import os
-        from .h3_hierarchy_builder import load_layer_from_qgis
+        layer = iface.activeLayer()
+        if not layer or not layer.isValid():
+            return
         try:
-            layer = iface.activeLayer()
-            if not layer or not layer.isValid():
-                return
-            self.log_area.append("Input Data Summary")
-            self.log_area.append(f"File: {layer.name()}")
-            self.log_area.append(f"Path: {layer.source()}")
-
-            # File size estimate
-            file_path = layer.source().split("|")[0]  # strip sublayer syntax
-            if os.path.exists(file_path):
-                size_mb = os.path.getsize(file_path) / (1024 * 1024)
-                self.log_area.append(f"File size: {size_mb:.2f} MB")
-
             gdf = load_layer_from_qgis(layer)
-            from . import h3_compat as h3
-            base_level = h3.h3_get_resolution(gdf.iloc[0]["h3_index"])
-            bounds = gdf.total_bounds
-            value_col = gdf["value"]
-            self.log_area.append(f"Resolution: {base_level}")
-            self.log_area.append(f"H3 Cells: {len(gdf)}")
-            self.log_area.append(f"Extent: xmin={bounds[0]:.4f}, ymin={bounds[1]:.4f}, xmax={bounds[2]:.4f}, ymax={bounds[3]:.4f}")
-            self.log_area.append(f"Value range: min={value_col.min():.2f}, max={value_col.max():.2f}, mean={value_col.mean():.2f}")
+            self.data = {"nama": layer.name(), "path": layer.source(), "r": h3.h3_get_resolution(gdf.iloc[0]["h3_index"]), "n": len(gdf),
+                         "batas": gdf.total_bounds, "nilai": (gdf["value"].min(), gdf["value"].max(), gdf["value"].mean())}
         except Exception as e:
-            self.log_area.append(f"Failed to load metadata: {str(e)}")
+            self.data = {"nama": layer.name(), "path": layer.source(), "galat": str(e)}
+
+    def ringkasan(self):
+        """The summary of the active layer that stays on top of the log."""
+        import os
+        d = self.data
+        if not d:
+            return ""
+        baris = [tr("Ringkasan data"), tr("Layer: {nama}", nama=d["nama"]), tr("Lokasi: {path}", path=d["path"])]
+        berkas = d["path"].split("|")[0]  # strip sublayer syntax
+        if os.path.exists(berkas):
+            baris.append(tr("Ukuran berkas: {u}", u=f"{bil(os.path.getsize(berkas) / (1024 * 1024), 2)} MB"))
+        if "galat" in d:
+            baris.append(tr("Data layer tidak terbaca: {e}", e=d["galat"]))
+        else:
+            x0, y0, x1, y1 = (bil(x, 4) for x in d["batas"])
+            baris += [tr("Resolusi: {r}", r=d["r"]), tr("Sel H3: {n}", n=bil(d["n"])), tr("Cakupan: bujur {a} sampai {b}, lintang {c} sampai {d}", a=x0, b=x1, c=y0, d=y1),
+                      tr("Rentang nilai: {a} sampai {b}, rata-rata {c}", **dict(zip("abc", (bil(x, 2) for x in d["nilai"]))))]
+        return "\n".join(baris)
+
+    def tampilkan_ringkasan(self):
+        self.kepala_log = ts.ganti_awal(self.log_area, self.kepala_log, self.ringkasan())
 
     def toggle_output_selection(self, state):
         self.output_button.setEnabled(state == Qt.Checked)
@@ -461,12 +469,12 @@ class HierarchyDialog(ts.Jendela):
             self.output_path = None  # Reset if unchecked
 
     def choose_output_path(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Save Hierarchy Output", "", "GeoPackage (*.gpkg)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Simpan hierarki"), "", "GeoPackage (*.gpkg)")
         if path:
             if not path.endswith(".gpkg"):
                 path += ".gpkg"
             self.output_path = path
-            self.log_area.append(f"Output path set to: {path}")
+            self.log_area.append(tr("Disimpan ke: {path}", path=path))
 
     # def toggle_manual_class_inputs(self, text):
     #     if text == "manual":
@@ -481,42 +489,22 @@ class HierarchyDialog(ts.Jendela):
         try:
             layer = iface.activeLayer()
             if not layer:
-                QMessageBox.warning(self, "Error", "No active layer found.")
+                QMessageBox.warning(self, tr("Galat"), tr("Tidak ada layer yang aktif."))
                 return
 
-            # --- Metadata header ---
-            self.log_area.append("Input Data Summary")
-            self.log_area.append(f"File: {layer.name()}")
-            self.log_area.append(f"Path: {layer.source()}")
-
-            # File size estimate
-            try:
-                file_path = layer.source().split("|")[0]  # strip sublayer syntax
-                if os.path.exists(file_path):
-                    size_mb = os.path.getsize(file_path) / (1024 * 1024)
-                    self.log_area.append(f"File size: {size_mb:.2f} MB")
-            except Exception:
-                pass
-
-            # Feature stats
-            from .h3_hierarchy_builder import load_layer_from_qgis
-            gdf = load_layer_from_qgis(layer)
-            from . import h3_compat as h3
-            base_level = h3.h3_get_resolution(gdf.iloc[0]["h3_index"])
-            bounds = gdf.total_bounds
-            value_col = gdf["value"]
-            self.log_area.append(f"Resolution: {base_level}")
-            self.log_area.append(f"H3 Cells: {len(gdf)}")
-            self.log_area.append(f"Extent: xmin={bounds[0]:.4f}, ymin={bounds[1]:.4f}, xmax={bounds[2]:.4f}, ymax={bounds[3]:.4f}")
-            self.log_area.append(f"Value range: min={value_col.min():.2f}, max={value_col.max():.2f}, mean={value_col.mean():.2f}")
+            self.load_metadata_summary()  # the active layer may be another one by now
+            self.tampilkan_ringkasan()
+            if "galat" in self.data:
+                return
+            base_level, jumlah = self.data["r"], self.data["n"]
 
             # Planned hierarchy
             parent = self.parent_spin.value()
-            self.log_area.append("\nPlanned Hierarchy Output")
+            self.log_area.append(tr("\nRencana hierarki"))
             levels = [base_level - i for i in range(1, parent + 1) if base_level - i >= 0] + [base_level]
             for lvl in levels:
-                est = len(gdf) * (7 ** abs(lvl - base_level)) if lvl > base_level else int(len(gdf) / (7 ** (base_level - lvl))) if lvl < base_level else len(gdf)
-                self.log_area.append(f"Level {lvl}: approx. {est:,} H3 cells")
+                est = max(1, int(jumlah / 7 ** (base_level - lvl)))
+                self.log_area.append(tr("Level {r}: sekitar {n} sel H3", r=lvl, n=bil(est)))
 
             folder = os.path.dirname(layer.source())
             input_name = os.path.splitext(os.path.basename(layer.source().split("|")[0]))[0]
@@ -526,18 +514,18 @@ class HierarchyDialog(ts.Jendela):
 
             if not self.output_checkbox.isChecked():
                 self.output_path = default_path
-                self.log_area.append(f"Using default path: {self.output_path}")
+                self.log_area.append(tr("Disimpan ke: {path}", path=self.output_path))
             elif not self.output_path:
-                self.log_area.append("Output path not set. Please choose a location.")
+                self.log_area.append(tr("Tempat menyimpan belum dipilih."))
                 return
 
-            method = self.method_combo.currentText()
+            method = self.method_combo.currentData()
 
             # --- Style classification params ---
             n_classes = self.class_spin.value()
 
             self.run_button.setDisabled(True)
-            self.log_area.append("Processing in background...")
+            self.log_area.append(tr("Sedang diproses…"))
             QApplication.processEvents()
 
             # --- Progress bar integration ---
@@ -546,9 +534,9 @@ class HierarchyDialog(ts.Jendela):
             self.progress_bar.setMaximum(100)
             self.progress_bar.setValue(0)
 
-            self.worker = HierarchyWorker(layer, parent, method, self.output_path, n_classes)
+            self.worker = HierarchyWorker(layer, parent, method, self.output_path, n_classes, self.colormap_combo.currentData())
             self.worker.signals.log.connect(self.log_area.append)
-            self.worker.signals.error.connect(lambda msg: QMessageBox.critical(self, "Error", msg))
+            self.worker.signals.error.connect(lambda msg: QMessageBox.critical(self, tr("Galat"), msg))
             self.worker.signals.finished.connect(self.on_finished)
             self.worker.signals.progress.connect(self.progress_bar.setValue)
             self.progress_bar.setValue(0)
@@ -556,34 +544,34 @@ class HierarchyDialog(ts.Jendela):
             QThreadPool.globalInstance().start(self.worker)
 
         except Exception as e:
-            self.log_area.append(f"Error: {str(e)}")
+            self.log_area.append(tr("Gagal: {e}", e=e))
 
     def on_finished(self, path, total):
         from qgis.PyQt.QtWidgets import QMessageBox
         self.run_button.setDisabled(False)
-        self.log_area.append(f"Hierarchy exported successfully.")
-        self.log_area.append(f"Total features written: {total}")
+        self.log_area.append(tr("Hierarki selesai dibuat."))
+        self.log_area.append(tr("Jumlah sel tertulis: {n}", n=bil(total)))
         if hasattr(self, "progress_bar"):
             self.progress_bar.setValue(100)
         # Add the layer to QGIS after writing, with a small retry if needed
         from qgis.core import QgsVectorLayer
         from qgis.utils import iface
         import time
-        layer = QgsVectorLayer(path + "|layername=h3_multi", "H3 Hierarchy Output", "ogr")
+        layer = QgsVectorLayer(path + "|layername=h3_multi", tr("Hierarki H3"), "ogr")
         if not layer.isValid():
             time.sleep(0.5)
-            layer = QgsVectorLayer(path + "|layername=h3_multi", "H3 Hierarchy Output", "ogr")
+            layer = QgsVectorLayer(path + "|layername=h3_multi", tr("Hierarki H3"), "ogr")
         if layer.isValid():
             iface.addVectorLayer(layer.source(), layer.name(), "ogr")
         # --- Update cancel_button to "Close" and connect to accept ---
-        self.cancel_button.setText("Close")
+        self.cancel_button.setText(tr("Tutup"))
         self.cancel_button.setEnabled(True)
         self.cancel_button.clicked.disconnect()
         self.cancel_button.clicked.connect(self.accept)
-        QMessageBox.information(self, "Hierarchy Complete", f"H3 hierarchy extraction completed.\nOutput saved to:\n{path}")
+        QMessageBox.information(self, tr("Hierarki selesai"), tr("Hierarki H3 selesai dibuat.\nTersimpan di:\n{path}", path=path))
 
     def cancel_process(self):
-        self.log_area.append("Cancelling process...")
+        self.log_area.append(tr("Membatalkan…"))
         if hasattr(self, "worker"):
             self.worker._is_cancelled = True
 # --- Background Worker for Hierarchy Extraction ---
@@ -596,13 +584,14 @@ class HierarchySignals(QObject):
     progress = pyqtSignal(int)
 
 class HierarchyWorker(QRunnable):
-    def __init__(self, layer, parent, method, output_path, n_classes):
+    def __init__(self, layer, parent, method, output_path, n_classes, palet="pastel_rgy"):
         super().__init__()
         self.layer = layer
         self.parent = parent
         self.method = method
         self.output_path = output_path
         self.n_classes = n_classes
+        self.palet = palet
         self.signals = HierarchySignals()
 
     def run(self):
@@ -610,8 +599,8 @@ class HierarchyWorker(QRunnable):
         try:
             gdf = load_layer_from_qgis(self.layer)
             from . import h3_compat as h3
-            self.signals.log.emit(f"Loaded layer with {len(gdf)} features at H3 level {h3.h3_get_resolution(gdf.iloc[0]['h3_index'])}")
-            self.signals.log.emit(f"Generating hierarchy: {self.parent} parent(s) using '{self.method}'")
+            self.signals.log.emit(tr("Terbaca {n} sel di level {r}", n=bil(len(gdf)), r=h3.h3_get_resolution(gdf.iloc[0]["h3_index"])))
+            self.signals.log.emit(tr("Membuat {n} tingkat dengan cara \"{cara}\"", n=self.parent, cara=self.method))
             def composite_logger(msg_or_percent):
                 if isinstance(msg_or_percent, int):
                     self.signals.progress.emit(msg_or_percent)
@@ -624,14 +613,15 @@ class HierarchyWorker(QRunnable):
                 progress_log=composite_logger
             )
             # Log before saving
-            self.signals.log.emit("Saving hierarchy to GeoPackage and generating QML...")
+            self.signals.log.emit(tr("Menyimpan GeoPackage dan warnanya…"))
             export_to_gpkg_with_qml(
                 hierarchy,
                 self.output_path,
-                n_classes=self.n_classes
+                n_classes=self.n_classes,
+                colormap_name=self.palet
             )
             # Log after saving
-            self.signals.log.emit("File saved. Preparing final output...")
+            self.signals.log.emit(tr("Berkas tersimpan."))
             total = sum(len(gdf) for gdf in hierarchy.values())
             self.signals.finished.emit(self.output_path, total)
         except Exception as e:

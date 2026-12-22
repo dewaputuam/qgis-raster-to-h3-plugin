@@ -28,8 +28,10 @@ import numpy as np
 
 try:
     from . import h3_compat as h3c
+    from .bahasa import bil, tr
 except ImportError:  # run on its own (tests)
     import h3_compat as h3c
+    from bahasa import bil, tr
 
 FORMAT = "sik-h3-bahaya"
 VERSI = 1
@@ -97,14 +99,14 @@ def periksa_aturan(a):
     b1, b2 = a["batas"][0]["nilai"], a["batas"][1]["nilai"]
     naik = a["arah"] != "turun"
     if not (math.isfinite(b1) and math.isfinite(b2)):
-        return ["Batas kelas belum lengkap."]
+        return [tr("Batas kelas belum lengkap.")]
     if (b2 <= b1) if naik else (b2 >= b1):
-        galat.append("Batas Sedang-Tinggi harus lebih besar dari batas Rendah-Sedang." if naik
-                     else "Untuk arah turun, batas Sedang-Tinggi harus lebih kecil dari batas Rendah-Sedang.")
+        galat.append(tr("Batas Sedang-Tinggi harus lebih besar dari batas Rendah-Sedang.") if naik
+                     else tr("Untuk arah turun, batas Sedang-Tinggi harus lebih kecil dari batas Rendah-Sedang."))
     t = a["tidakTerpapar"]
     if t["aktif"] and ((t["nilai"] >= b1) if naik else (t["nilai"] <= b1)):
-        galat.append('Nilai "tidak terpapar" harus lebih kecil dari batas Rendah-Sedang.' if naik
-                     else 'Untuk arah turun, nilai "tidak terpapar" harus lebih besar dari batas Rendah-Sedang.')
+        galat.append(tr('Nilai "tidak terpapar" harus lebih kecil dari batas Rendah-Sedang.') if naik
+                     else tr('Untuk arah turun, nilai "tidak terpapar" harus lebih besar dari batas Rendah-Sedang.'))
     return galat
 
 
@@ -245,7 +247,7 @@ def _seragam(kls, m):
 def _ke_wgs84(crs):
     """(x, y) arrays of the raster's CRS -> (lng, lat). None = already lat/lng."""
     if crs is None:
-        raise ValueError("Raster tidak punya sistem koordinat (CRS). Isi dulu CRS-nya di QGIS.")
+        raise ValueError(tr("Raster tidak punya sistem koordinat (CRS). Isi dulu CRS-nya di QGIS."))
     if crs.to_epsg() == 4326:
         return None
     from rasterio.warp import transform
@@ -304,17 +306,17 @@ def hitung_sel(path, aturan, res_halus=11, res_kasar=9, band=1, log=None, progre
     if galat:
         raise ValueError(" ".join(galat))
     if not (7 <= res_kasar <= res_halus <= 11):
-        raise ValueError("Resolusi H3 harus 7 sampai 11.")
+        raise ValueError(tr("Resolusi H3 harus 7 sampai 11."))
     info = info_raster(path)
     if not 1 <= band <= info["band"]:
-        raise ValueError(f"Raster ini hanya punya {info['band']} band.")
+        raise ValueError(tr("Raster ini hanya punya {n} band.", n=info["band"]))
     luas_sel = h3c.int_luas(h3c.int_titik(info["lat"], info["lng"], res_halus), unit="m^2")
     k = int(min(K_MAKS, max(1, math.ceil(math.sqrt(SUARA_PER_SEL * info["luasPiksel"] / luas_sel)))))
     # a cell reaches at most one cell width past the hazard's edge: only pixels that near can change its majority
     m = int(math.ceil(2.4 * math.sqrt(luas_sel) / info["pikselM"])) + 1
     # inside a uniform area: just enough parts that every cell still holds at least one centre (part diagonal < cell width)
     kd = min(k, int(math.ceil(1.5 * info["pikselM"] / (1.07 * math.sqrt(luas_sel)))))
-    log(f"Piksel ±{info['pikselM']:.0f} m, sel terkecil res {res_halus} (±{luas_sel:.0f} m²); tiap piksel dibagi {k}×{k}.")
+    log(tr("Piksel ±{m} m, sel terkecil res {r} (±{luas} m²); tiap piksel dibagi {k}×{k}.", m=bil(info["pikselM"]), r=res_halus, luas=bil(luas_sel), k=k))
 
     bagian = []
     with rasterio.open(path) as src:
@@ -348,7 +350,7 @@ def hitung_sel(path, aturan, res_halus=11, res_kasar=9, band=1, log=None, progre
                             bagian.append(_gabung((sel & ~np.uint64(3)) | kv, np.full(len(sel), bobot), iv * bobot))
             progres(int(85 * r1 / H))
     if not bagian:
-        raise ValueError("Tidak ada piksel yang masuk kelas bahaya. Periksa jenis nilai dan batas kelasnya.")
+        raise ValueError(tr("Tidak ada piksel yang masuk kelas bahaya. Periksa jenis nilai dan batas kelasnya."))
     kunci, n, jumlah = _gabung(np.concatenate([b[0] for b in bagian]), np.concatenate([b[1] for b in bagian]), np.concatenate([b[2] for b in bagian]))
     kls = (kunci & np.uint64(3)).astype(np.int64)
     sel = kunci | np.uint64(3)
@@ -356,7 +358,7 @@ def hitung_sel(path, aturan, res_halus=11, res_kasar=9, band=1, log=None, progre
     suara_ha = np.bincount(kls, weights=n, minlength=4) * info["luasPiksel"] / (k * k) / 10000
     s, kc, ic = mayoritas(sel, kls, n, jumlah)
     if not len(s):
-        raise ValueError("Tidak ada sel yang mayoritasnya bahaya.")
+        raise ValueError(tr("Tidak ada sel yang mayoritasnya bahaya."))
     asli = len(s)
     s, kc, ic = ringkas(s, kc, ic, res_halus, res_kasar)
     progres(90)
@@ -373,11 +375,6 @@ def hitung_sel(path, aturan, res_halus=11, res_kasar=9, band=1, log=None, progre
         "bagiPiksel": k, "info": info,
     }
     return s, kc, ic, ringkasan
-
-
-def ribu(n):
-    """12345.6 -> "12.346" (Indonesian thousands)"""
-    return f"{n:,.0f}".replace(",", ".")
 
 
 # ---------------- the file ----------------
@@ -400,10 +397,10 @@ def baca_paket(path):
     with gzip.open(path, "rt", encoding="utf-8") as g:
         kepala = g.readline()
         if not kepala.startswith("#{"):
-            raise ValueError("Bukan paket SIK H3.")
+            raise ValueError(tr("Bukan paket SIK H3."))
         ket = json.loads(kepala[1:])
         if ket.get("format") != FORMAT:
-            raise ValueError("Bukan paket SIK H3.")
+            raise ValueError(tr("Bukan paket SIK H3."))
         g.readline()
         sel, kls, idx = [], [], []
         for baris in g:
@@ -419,15 +416,15 @@ def buat_paket(path_raster, keluaran, jenis, nama, aturan, sumber="", tanggal=""
     """Raster file -> package file. Returns the description written in the package."""
     log = log or (lambda s: None)
     if jenis not in dict(JENIS):
-        raise ValueError("Jenis bahaya tidak dikenal.")
+        raise ValueError(tr("Jenis bahaya tidak dikenal."))
     nama = " ".join(str(nama or "").split())[:160]
     if not nama:
-        raise ValueError("Nama model wajib diisi.")
+        raise ValueError(tr("Nama model wajib diisi."))
     if res_halus is None:
         res_halus = saran_res(info_raster(path_raster)["pikselM"])
     sel, kls, idx, r = hitung_sel(path_raster, aturan, res_halus, min(res_kasar, res_halus), band, log, progres, batal)
     info = r["info"]
-    log("Menghitung sidik raster…")
+    log(tr("Menghitung sidik raster…"))
     ket = {
         "format": FORMAT, "versi": VERSI, "jenis": jenis, "nama": nama, "sumber": str(sumber or "").strip()[:160],
         "tanggal": str(tanggal or "").strip()[:40], "satuan": str(satuan or "").strip()[:24], "keterangan": str(keterangan or "").strip()[:600],
@@ -442,7 +439,7 @@ def buat_paket(path_raster, keluaran, jenis, nama, aturan, sumber="", tanggal=""
     tulis_paket(keluaran, sel, kls, idx, ket)
     if progres:
         progres(100)
-    log(f"{ribu(r['jumlahTanpaRingkas'])} sel res {res_halus} diringkas menjadi {ribu(r['jumlah'])} sel; ukuran berkas {ribu(os.path.getsize(keluaran) / 1024)} KB.")
+    log(tr("{a} sel res {r} diringkas menjadi {b} sel; ukuran berkas {k} KB.", a=bil(r["jumlahTanpaRingkas"]), r=res_halus, b=bil(r["jumlah"]), k=bil(os.path.getsize(keluaran) / 1024)))
     for i in (3, 2, 1):
-        log(f"{KELAS[i]}: grid {ribu(r['kelasHa'][KELAS[i]])} ha, raster {ribu(r['kelasHaRaster'][KELAS[i]])} ha")
+        log(tr("{kelas}: grid {a} ha, raster {b} ha", kelas=tr(KELAS[i]), a=bil(r["kelasHa"][KELAS[i]]), b=bil(r["kelasHaRaster"][KELAS[i]])))
     return ket

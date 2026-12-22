@@ -1,4 +1,4 @@
-"""The look of the SIK dashboard for every window of the plugin: logo, colours (light and dark, following QGIS), typeface, cards and buttons."""
+"""The look of the SIK dashboard for every window of the plugin: logo, colours (light and dark), typeface, cards and buttons, and the language button (texts: bahasa.py)."""
 import configparser
 import os
 
@@ -7,8 +7,12 @@ from qgis.PyQt.QtGui import QFontDatabase, QIcon
 from qgis.PyQt.QtSvg import QSvgWidget
 from qgis.core import QgsSettings
 from qgis.PyQt.QtWidgets import (
-    QApplication, QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget
+    QAbstractButton, QApplication, QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea,
+    QSlider, QSpinBox, QVBoxLayout, QWidget
 )
+
+from . import bahasa
+from .bahasa import alih, tr
 
 AKAR = os.path.dirname(os.path.abspath(__file__))
 
@@ -56,6 +60,42 @@ def ganti_mode():
     for w in QApplication.topLevelWidgets():
         if isinstance(w, Jendela):
             w.terapkan()
+
+
+SETELAN_BAHASA = "sik/bahasa"  # "id" (also when nothing was chosen) or "en"
+PENDENGAR = []  # what else shows text, such as the menu: called after a change of language
+
+
+def muat_bahasa():
+    bahasa.pilih(QgsSettings().value(SETELAN_BAHASA, "id"))
+
+
+def ganti_bahasa(kode):
+    """Remembered for next time and applied at once to every open window and to PENDENGAR. Lines already in a log stay as they were written."""
+    QgsSettings().setValue(SETELAN_BAHASA, kode)
+    bahasa.pilih(kode)
+    for w in QApplication.topLevelWidgets():
+        if isinstance(w, Jendela):
+            w.terjemahkan()
+    for f in PENDENGAR:
+        f()
+
+
+def tanya(induk, judul, teks):
+    """Yes or no, with buttons in the plugin's language (Qt would use the language of QGIS)."""
+    m = QMessageBox(QMessageBox.Question, judul, teks, QMessageBox.Yes | QMessageBox.No, induk)
+    m.button(QMessageBox.Yes).setText(tr("Ya"))
+    m.button(QMessageBox.No).setText(tr("Tidak"))
+    return m.exec_() == QMessageBox.Yes
+
+
+def ganti_awal(w, lama, baru):
+    """Replaces the beginning `lama` of a log by `baru`, for a summary that stays on top of the lines written below it. Returns `baru`."""
+    if lama != baru:
+        teks = w.toPlainText()
+        sisa = teks[len(lama):] if teks.startswith(lama) else teks
+        w.setPlainText(baru + ("\n" if sisa and not sisa.startswith("\n") else "") + sisa)
+    return baru
 
 
 _huruf = None
@@ -119,6 +159,11 @@ def gaya(t):
     QPushButton[peran="utama"]:disabled {{ color: {t['redup']}; background: {t['lunak']}; border-color: {t['garis']}; }}
     QPushButton[peran="ikon"] {{ background: transparent; border-radius: 8px; padding: 0; }}
     QPushButton[peran="ikon"]:hover {{ background: {t['lunak']}; }}
+    QFrame[peran="pilihan"] {{ background: transparent; border: 1px solid {t['garis2']}; border-radius: 8px; }}
+    QPushButton[peran="segmen"] {{ background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 0; min-height: 0; font-size: 12px; color: {t['redup']}; }}
+    QPushButton[peran="segmen"]:hover {{ background: {t['lunak']}; }}
+    QPushButton[peran="segmen"]:checked {{ background: {t['utama']}; color: {t['di_utama']}; }}
+    QPushButton[peran="segmen"]:focus {{ border: 1px solid {t['aksen']}; }}
     QProgressBar {{ background: {t['lunak']}; border: none; border-radius: 4px; min-height: 8px; max-height: 8px; }}
     QProgressBar::chunk {{ background: {t['utama']}; border-radius: 4px; }}
     QSlider {{ min-height: 22px; background: transparent; }}
@@ -138,6 +183,12 @@ def label(teks, peran="", bungkus=False):
     if peran:
         w.setProperty("peran", peran)
     w.setWordWrap(bungkus)
+    return w
+
+
+def asli(w):
+    """The text of this widget is data, such as the name of a layer: never translated."""
+    w.setProperty("asli", True)
     return w
 
 
@@ -169,11 +220,12 @@ def formulir(induk=None):
 
 
 class Jendela(QDialog):
-    """Header with the SIK logo and the light/dark button, a scrolling middle (self.isi) and a footer for the buttons (self.kaki)."""
+    """Header with the SIK logo and the language and light/dark buttons, a scrolling middle (self.isi) and a footer for the buttons (self.kaki)."""
 
     def __init__(self, judul, subjudul="", induk=None, lebar=640):
         super().__init__(induk)
-        self._saat_tema = []
+        self._saat_ubah = []
+        muat_bahasa()
         self.setWindowTitle(judul)
         self.setWindowIcon(ikon())
         self.setMinimumWidth(min(lebar, 520))
@@ -207,6 +259,26 @@ class Jendela(QDialog):
         k.addWidget(self.logo)
         k.addWidget(garis)
         k.addLayout(nama, 1)
+        pilihan = QFrame()
+        pilihan.setProperty("peran", "pilihan")
+        pilihan.setFixedHeight(34)
+        kp = QHBoxLayout(pilihan)
+        kp.setContentsMargins(3, 3, 3, 3)
+        kp.setSpacing(2)
+        self.t_bahasa = {}
+        for kode, nama_bahasa in (("id", "Bahasa Indonesia"), ("en", "English")):
+            b = QPushButton(kode.upper())
+            b.setProperty("peran", "segmen")
+            b.setCheckable(True)
+            b.setFixedSize(30, 26)
+            b.setAutoDefault(False)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(nama_bahasa)
+            b.setAccessibleName(nama_bahasa)
+            b.clicked.connect(lambda _=False, x=kode: ganti_bahasa(x))
+            kp.addWidget(b)
+            self.t_bahasa[kode] = b
+        k.addWidget(pilihan)
         self.t_mode = QPushButton()
         self.t_mode.setProperty("peran", "ikon")
         self.t_mode.setFixedSize(34, 34)
@@ -247,16 +319,45 @@ class Jendela(QDialog):
         self.setStyleSheet(gaya(self.t))
         self.logo.load(berkas("sik-gelap.svg" if self.t is GELAP else "sik.svg"))
         self.t_mode.setIcon(ikon("mode-" + self.t["nama"]))
-        teks = "Ganti ke mode terang" if self.t is GELAP else "Ganti ke mode gelap"
+        teks = tr("Ganti ke mode terang") if self.t is GELAP else tr("Ganti ke mode gelap")
         self.t_mode.setToolTip(teks)
         self.t_mode.setAccessibleName(teks)
-        for f in self._saat_tema:
+        for f in self._saat_ubah:
             f(self.t)
 
-    def saat_tema(self, f):
-        """f(colours) now and at every change of mode, for content that carries its own colours."""
-        self._saat_tema.append(f)
+    def terjemahkan(self):
+        """Every fixed text in the window in the language chosen now; texts with a value in them are written again by their own function (saat_ubah, hidup)."""
+        for w in [self, *self.findChildren(QWidget)]:
+            if w.property("asli"):
+                continue
+            w.setWindowTitle(alih(w.windowTitle()))
+            w.setToolTip(alih(w.toolTip()))
+            w.setAccessibleName(alih(w.accessibleName()))
+            if isinstance(w, (QLabel, QAbstractButton)):
+                w.setText(alih(w.text()))
+            elif isinstance(w, QLineEdit):
+                w.setPlaceholderText(alih(w.placeholderText()))
+            elif isinstance(w, QComboBox):
+                for i in range(w.count()):
+                    w.setItemText(i, alih(w.itemText(i)))
+        for kode, b in self.t_bahasa.items():
+            b.setChecked(kode == bahasa.kini)
+        for f in self._saat_ubah:
+            f(self.t)
+        if self.isVisible():
+            self._ratakan()
+            self.pas()
+
+    def saat_ubah(self, f):
+        """f(colours) now and at every change of mode or language, for content that carries its own colours or values."""
+        self._saat_ubah.append(f)
         f(self.t)
+
+    def hidup(self, w, f):
+        """A label whose text is made by f(), now and at every change of language. Returns the label."""
+        asli(w)
+        self.saat_ubah(lambda _: w.setText(f()))
+        return w
 
     def kartu(self, judul="", ke=None):
         """A card at the end of the window (or of the layout `ke`); returns its layout."""
@@ -274,6 +375,7 @@ class Jendela(QDialog):
         """As tall as the content needs, but never taller than the screen: the middle scrolls then."""
         layar = (self.screen() if hasattr(self, "screen") else QApplication.primaryScreen()).availableGeometry()
         lebar = min(max(self.lebar, self.width() if self.isVisible() else 0), layar.width() - 40)
+        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)  # texts that just changed: the cards must know their new width first
         self.isi.activate()
         if self.gulungan.minimumSizeHint().width() + self._samping() + 14 > layar.width() - 20:  # a narrow screen: the form goes before the help beside it
             for i in range(1, self.badan.count()):
@@ -295,6 +397,7 @@ class Jendela(QDialog):
                 w.setMinimumWidth(lebar)
 
     def showEvent(self, e):
+        self.terjemahkan()
         for w in self.gulungan.findChildren(QComboBox):  # a long choice must not make the whole window wider
             w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             w.setMinimumContentsLength(12)

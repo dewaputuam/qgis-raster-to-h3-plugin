@@ -10,6 +10,11 @@ import json
 import re
 import zlib
 
+try:
+    from .bahasa import tr
+except ImportError:  # run on its own (tests)
+    from bahasa import tr
+
 EKSTENSI = ".sik-hasil.gz"
 FORMAT = "sik-hasil"
 VERSI = 1
@@ -24,32 +29,32 @@ class BerkasSalah(ValueError):
 
 def _warna(w):
     if not isinstance(w, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", w):
-        raise BerkasSalah("Berkas rusak: warna lapisan tidak dikenali.")
+        raise BerkasSalah(tr("Berkas rusak: warna lapisan tidak dikenali."))
     return w
 
 
 def _periksa_lapisan(lap):
     nama = lap["nama"]
     if not re.fullmatch(r"\w{1,30}", lap["id"]):  # becomes a table name of the GeoPackage
-        raise BerkasSalah(f'Berkas rusak: kode lapisan "{nama}" tidak dikenali.')
+        raise BerkasSalah(tr('Berkas rusak: kode lapisan "{nama}" tidak dikenali.', nama=nama))
     if lap["jenis"] not in JENIS:
-        raise BerkasSalah(f'Lapisan "{nama}" berjenis "{lap["jenis"]}", yang belum dikenal plugin ini. Perbarui plugin.')
+        raise BerkasSalah(tr('Lapisan "{nama}" berjenis "{jenis}", yang belum dikenal plugin ini. Perbarui plugin.', nama=nama, jenis=lap["jenis"]))
     for k in lap["kolom"]:
         if len(k) != 3 or k[1] not in TIPE or not re.fullmatch(r"\w{1,30}", k[0]):
-            raise BerkasSalah(f'Berkas rusak: kolom lapisan "{nama}" tidak dikenali.')
+            raise BerkasSalah(tr('Berkas rusak: kolom lapisan "{nama}" tidak dikenali.', nama=nama))
     n = len(lap["kolom"]) + 1
     if any(len(r) != n for r in lap["isi"]):
-        raise BerkasSalah(f'Berkas rusak: jumlah kolom di lapisan "{nama}" tidak cocok.')
+        raise BerkasSalah(tr('Berkas rusak: jumlah kolom di lapisan "{nama}" tidak cocok.', nama=nama))
     g = lap["gaya"]
     if g["jenis"] == "garis":
         _warna(g["warna"])
     elif g["jenis"] in ("kategori", "rentang"):
         if g["kolom"] not in [k[0] for k in lap["kolom"]]:
-            raise BerkasSalah(f'Berkas rusak: lapisan "{nama}" diwarnai menurut kolom yang tidak ada.')
+            raise BerkasSalah(tr('Berkas rusak: lapisan "{nama}" diwarnai menurut kolom yang tidak ada.', nama=nama))
         for k in g["kelas"]:
             _warna(k[-1])
     else:
-        raise BerkasSalah(f'Gaya lapisan "{nama}" belum dikenal plugin ini. Perbarui plugin.')
+        raise BerkasSalah(tr('Gaya lapisan "{nama}" belum dikenal plugin ini. Perbarui plugin.', nama=nama))
 
 
 def baca_hasil(path):
@@ -58,21 +63,21 @@ def baca_hasil(path):
         with gzip.open(path, "rb") as f:
             mentah = f.read(MAKS_BYTE + 1)
     except (gzip.BadGzipFile, EOFError, zlib.error):
-        raise BerkasSalah(f"Ini bukan berkas hasil dashboard SIK, atau unduhannya terpotong. Berkasnya berakhiran {EKSTENSI}.")
+        raise BerkasSalah(tr("Ini bukan berkas hasil dashboard SIK, atau unduhannya terpotong. Berkasnya berakhiran {x}.", x=EKSTENSI))
     if len(mentah) > MAKS_BYTE:
-        raise BerkasSalah("Berkas terlalu besar untuk dibuka.")
+        raise BerkasSalah(tr("Berkas terlalu besar untuk dibuka."))
     try:
         h = json.loads(mentah.decode("utf-8"))
     except ValueError:
         # the hazard packages of this plugin are also gzip files, going the other way
-        raise BerkasSalah("Ini bukan berkas hasil dashboard SIK. Paket bahaya (.sik-h3.gz) diimpor di dashboard, bukan dibuka di sini.")
+        raise BerkasSalah(tr("Ini bukan berkas hasil dashboard SIK. Paket bahaya (.sik-h3.gz) diimpor di dashboard, bukan dibuka di sini."))
     if not isinstance(h, dict) or h.get("format") != FORMAT:
-        raise BerkasSalah("Ini bukan berkas hasil dashboard SIK.")
+        raise BerkasSalah(tr("Ini bukan berkas hasil dashboard SIK."))
     if h.get("versi") != VERSI:
-        raise BerkasSalah(f"Berkas ini memakai format versi {h.get('versi')}, plugin ini membaca versi {VERSI}. Perbarui plugin.")
+        raise BerkasSalah(tr("Berkas ini memakai format versi {a}, plugin ini membaca versi {b}. Perbarui plugin.", a=h.get("versi"), b=VERSI))
     try:
         if not h["lapisan"]:
-            raise BerkasSalah("Berkas ini tidak berisi lapisan.")
+            raise BerkasSalah(tr("Berkas ini tidak berisi lapisan."))
         for lap in h["lapisan"]:
             _periksa_lapisan(lap)
         for k in ("judul", "wilayah", "bahaya", "dibuat", "catatan"):
@@ -82,7 +87,7 @@ def baca_hasil(path):
     except BerkasSalah:
         raise
     except (KeyError, TypeError, IndexError):
-        raise BerkasSalah("Berkas rusak: isinya tidak lengkap.")
+        raise BerkasSalah(tr("Berkas rusak: isinya tidak lengkap."))
     return h
 
 
@@ -98,11 +103,11 @@ def waktu_wita(iso):
 def keterangan(h):
     """The text shown after opening and kept in each layer's metadata: area, sources, method, caveats."""
     baris = [h["judul"]]
-    baris += [f"{l}: {t}" for l, t in (("Wilayah", h["wilayah"]), ("Bahaya", h["bahaya"]), ("Dibuat", waktu_wita(h["dibuat"]))) if t]
+    baris += [tr(l, t=t) for l, t in (("Wilayah: {t}", h["wilayah"]), ("Bahaya: {t}", h["bahaya"]), ("Dibuat: {t}", waktu_wita(h["dibuat"]))) if t]
     if h["catatan"]:
-        baris += ["", f"Catatan: {h['catatan']}"]
+        baris += ["", tr("Catatan: {t}", t=h["catatan"])]
     if h["sumber"]:
-        baris += ["", "Sumber data:"] + [f"- {t}" for t in h["sumber"]]
+        baris += ["", tr("Sumber data:")] + [f"- {t}" for t in h["sumber"]]
     if h["metode"]:
-        baris += ["", "Cara hitung:"] + [f"- {t}" for t in h["metode"]]
+        baris += ["", tr("Cara hitung:")] + [f"- {t}" for t in h["metode"]]
     return "\n".join(baris)

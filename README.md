@@ -38,6 +38,7 @@ Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with 
 ### Look (v1.6)
 - All windows share the look of the SIK dashboard (`tampilan_sik.py`)
 - **Light and dark mode**: they follow the theme of QGIS until you press the moon/sun button in the header; the choice is remembered (v1.7)
+- **Indonesian and English**: the ID | EN buttons in the header change every window and the menu at once; the choice is remembered (v1.7). The texts are in `bahasa.py`; layer names and method texts from the dashboard stay as they are
 - One **SIK button in the toolbar** opens the same functions as the *Plugins › Raster to H3* menu
 - Typeface: Inter, SIL Open Font License (`gambar/LICENSE-Inter-OFL.txt`)
 
@@ -174,7 +175,10 @@ The tests that need QGIS are skipped when it is not installed.
 ## Changelog
 
 ### v1.7 (2026-12-22)
+- Two languages, Indonesian and English, with ID | EN buttons in the header of every window
 - Light/dark button in the header of every window; the choice is remembered
+- Fixed: rasters in degrees showed a pixel size of 0.00 m and always got level 15 as advice; pixel size and cell area are now measured on the ground
+- Fixed: the colour palette of the hierarchy window was ignored, and more than 5 classes repeated the first colours
 
 ### v1.6 (2026-12-22)
 - Every window has the look of the SIK dashboard: logo, colours, cards, Inter typeface; dark when QGIS is dark

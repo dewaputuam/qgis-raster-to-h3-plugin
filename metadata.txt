@@ -10,7 +10,10 @@ email=dputu56@gmail.com
 
 changelog=
   v1.7 (2026-12-22):
+  - Two languages: ID | EN buttons in the header of every window change all windows and menus at once; the choice is remembered (Indonesian at first)
   - Light/dark button in the header of every window; the choice is remembered, without a choice the windows follow QGIS
+  - Fixed: pixel size, suggested level and cell area of rasters in degrees (was 0.00 m and always level 15)
+  - Fixed: the colour palette chosen in the hierarchy window is now used, and more than 5 classes no longer repeat colours
   v1.6 (2026-12-22):
   - Every window has the look of the SIK dashboard (logo, colours, cards, Inter typeface), dark when QGIS is dark
   - SIK icon in the Plugins menu, the plugin manager and on one toolbar button with all functions

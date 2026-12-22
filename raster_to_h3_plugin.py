@@ -23,7 +23,9 @@ import csv
 import datetime
 import numpy as np
 
+from . import bahasa
 from . import tampilan_sik as ts
+from .bahasa import bil, tr
 
 try:
     import rasterio
@@ -31,12 +33,17 @@ try:
     import geopandas as gpd
     from shapely.geometry import shape
     from . import h3_compat as h3
+    from . import paket_sik as ps
     from .h3_hierarchy_builder import load_h3_file, build_hierarchy
 except ImportError:
     # Missing libraries must not keep the plugin from loading: run() is what offers to install them
-    rasterio = warp_transform = gpd = shape = h3 = load_h3_file = build_hierarchy = None
+    rasterio = warp_transform = gpd = shape = h3 = ps = load_h3_file = build_hierarchy = None
 
 MENU = "Raster to H3"
+
+
+def lama(detik):
+    return tr("{n} detik", n=bil(detik, 1)) if detik < 60 else tr("{n} menit", n=bil(detik / 60, 1))
 
 
 class RasterToH3Plugin:
@@ -44,17 +51,15 @@ class RasterToH3Plugin:
         self.iface = iface
         self.aksi = []
         self.tombol_sik = None
-        self.total_pixels = None
-        self.valid_pixels = None
-        self.optimal_level = None
         self.cancel_requested = False
 
     def initGui(self):
         """The same four actions in the Plugins menu and behind one SIK button in the toolbar."""
+        ts.muat_bahasa()
         jendela = self.iface.mainWindow()
-        for ikon, teks, fungsi in (("konversi", "Convert Raster to H3", self.run), ("paket", "Paket Bahaya SIK (H3)…", self.run_paket),
-                                   ("hasil", "Buka Hasil SIK…", self.run_hasil), ("tentang", "About Raster to H3", self.show_about_dialog)):
-            a = QAction(ts.ikon(ikon), teks, jendela)
+        for ikon, teks, fungsi in (("konversi", "Ubah Raster ke H3", self.run), ("paket", "Paket Bahaya SIK (H3)…", self.run_paket),
+                                   ("hasil", "Buka Hasil SIK…", self.run_hasil), ("tentang", "Tentang Raster to H3", self.show_about_dialog)):
+            a = QAction(ts.ikon(ikon), tr(teks), jendela)
             a.triggered.connect(lambda _=False, f=fungsi: f())
             self.iface.addPluginToMenu(MENU, a)
             self.aksi.append(a)
@@ -69,8 +74,15 @@ class RasterToH3Plugin:
         menu.addActions(self.aksi)
         tombol.setMenu(menu)
         self.tombol_sik = self.iface.addToolBarWidget(tombol)
+        ts.PENDENGAR.append(self._ganti_nama_menu)
+
+    def _ganti_nama_menu(self):
+        for a in self.aksi:
+            a.setText(bahasa.alih(a.text()))
 
     def unload(self):
+        if self._ganti_nama_menu in ts.PENDENGAR:
+            ts.PENDENGAR.remove(self._ganti_nama_menu)
         for a in self.aksi:
             self.iface.removePluginMenu(MENU, a)
         self.aksi = []
@@ -97,15 +109,16 @@ class RasterToH3Plugin:
         jalankan(self.iface)
 
     def _library_kurang(self, e):
-        QMessageBox.warning(self.iface.mainWindow(), "Library belum lengkap",
-                            f"{e}\n\nJalankan dulu menu \"Convert Raster to H3\": plugin akan menawarkan pemasangan library yang kurang.")
+        QMessageBox.warning(self.iface.mainWindow(), tr("Library belum lengkap"),
+                            tr("{e}\n\nJalankan dulu menu \"Ubah Raster ke H3\": plugin akan menawarkan pemasangan library yang kurang.", e=e))
 
     def show_about_dialog(self):
-        d = ts.Jendela("Raster to H3 Converter", f"Versi {ts.versi()}", self.iface.mainWindow(), 540)
+        d = ts.Jendela("Raster to H3 Converter", "", self.iface.mainWindow(), 540)
+        d.hidup(d.subjudul, lambda: tr("Versi {v}", v=ts.versi())).show()
         d.kartu("Yang bisa dilakukan").addWidget(ts.label(
             "Mengonversi data raster menjadi grid heksagonal Uber H3, lengkap dengan hierarki multi-level dan ekspor GeoJSON, CSV, atau PostgreSQL.<br><br>"
             "Untuk dashboard <b>Sistem Informasi Kebencanaan (SIK)</b>: membuat paket bahaya H3 dari raster, dan membuka hasil analisis dashboard di QGIS.", bungkus=True))
-        d.kartu("Pembuat").addWidget(ts.label("Dewa Putu Adikarma Mandala<br>AI-assisted by ChatGPT (GPT-4o) &amp; Claude (Anthropic)", "redup", True))
+        d.kartu("Pembuat").addWidget(ts.label("Dewa Putu Adikarma Mandala<br>Dibantu AI: ChatGPT (GPT-4o) &amp; Claude (Anthropic)", "redup", True))
         d.isi.addStretch()
         tutup = ts.tombol("Tutup", utama=True)
         tutup.clicked.connect(d.accept)
@@ -114,14 +127,12 @@ class RasterToH3Plugin:
 
     def run(self):
         # Reset important state variables at the start of each run
-        self.total_pixels = None
-        self.valid_pixels = None
-        self.optimal_level = None
         self.cancel_requested = False
         self.cancel_button = None
         self._input_folder = None
         self._base_name = None
         self._output_folder = None
+        ts.muat_bahasa()
         # --- Automatic dependency check and install ---
         import subprocess, sys, importlib.util
 
@@ -148,38 +159,29 @@ class RasterToH3Plugin:
                 os_name = platform.system()
                 QMessageBox.critical(
                     None,
-                    "pip Not Found",
-                    f"'pip' is not available in this QGIS environment.\n\n"
-                    f"Detected OS: {os_name}\n"
-                    f"Please install the following packages manually:\n\n"
-                    f"{', '.join(missing)}"
+                    tr("pip tidak ditemukan"),
+                    tr("'pip' tidak tersedia di QGIS ini.\n\nSistem operasi: {os}\nPasang sendiri paket berikut:\n\n{paket}", os=os_name, paket=", ".join(missing))
                 )
                 return
 
-            reply = QMessageBox.question(
-                None,
-                "Missing Python Libraries",
-                f"The following required packages are missing:\n\n{', '.join(missing)}\n\nDo you want to install them now?",
-                QMessageBox.Yes | QMessageBox.No
-            )
-            if reply == QMessageBox.Yes:
+            if ts.tanya(None, tr("Library belum lengkap"), tr("Paket berikut dibutuhkan tetapi belum ada:\n\n{paket}\n\nPasang sekarang?", paket=", ".join(missing))):
                 try:
                     for pkg in missing:
                         subprocess.check_call([sys.executable, "-m", "pip", "install", pkg])
-                    QMessageBox.information(None, "Installation", f"Successfully installed: {', '.join(missing)}.\nPlease restart QGIS.")
+                    QMessageBox.information(None, tr("Pemasangan selesai"), tr("Terpasang: {paket}.\nMulai ulang QGIS.", paket=", ".join(missing)))
                 except Exception as e:
-                    QMessageBox.critical(None, "Installation Failed", f"Failed to install packages: {str(e)}")
+                    QMessageBox.critical(None, tr("Pemasangan gagal"), tr("Paket gagal dipasang: {e}", e=e))
                 return
             else:
-                QMessageBox.critical(None, "Missing Dependencies", "The plugin cannot continue without required packages.")
+                QMessageBox.critical(None, tr("Library belum lengkap"), tr("Plugin tidak bisa berjalan tanpa paket yang dibutuhkan."))
                 return
 
         # === 1. Identifikasi Layer dan Input Awal ===
         layers = [layer for layer in QgsProject.instance().mapLayers().values() if isinstance(layer, QgsRasterLayer)]
         if not layers:
-            QMessageBox.warning(None, "No Raster Layer", "No raster layer found on the canvas.")
+            QMessageBox.warning(None, tr("Belum ada raster"), tr("Belum ada layer raster di proyek ini. Muat dulu rasternya ke QGIS."))
             return
-        dialog = ts.Jendela("Raster to H3 Parameters", "From a raster to a grid of H3 hexagons", self.iface.mainWindow(), 980)
+        dialog = ts.Jendela("Ubah Raster ke H3", "Dari raster menjadi grid heksagon H3", self.iface.mainWindow(), 980)
 
         # --- Right panel: help/description, beside the scrolling form ---
         help_panel = QTextBrowser()
@@ -191,49 +193,12 @@ class RasterToH3Plugin:
                   ("~460 m", "~0.74 km²"), ("~174 m", "~0.1 km²"), ("~66 m", "~0.015 km²"), ("~25 m", "~0.002 km²"),
                   ("~9.4 m", "~307 m²"), ("~3.6 m", "~44 m²"), ("~1.3 m", "~6.3 m²"), ("~0.5 m", "~0.9 m²"))
         def isi_bantuan(t):
+            angka = bahasa.tukar if bahasa.kini == "id" else str
             resolusi = "".join(
-                f'<tr style="background:{t["lunak_sorot"] if 8 <= r <= 10 else t["kartu"]};"><td align="center">{r}</td><td>{sisi}</td><td>{luas}</td></tr>'
+                f'<tr style="background:{t["lunak_sorot"] if 8 <= r <= 10 else t["kartu"]};"><td align="center">{r}</td><td>{angka(sisi)}</td><td>{angka(luas)}</td></tr>'
                 for r, (sisi, luas) in enumerate(ukuran))
-            help_panel.setHtml(f"""
-                <p style="color:{t['teks2']};">
-                    Mengonversi data raster (<code>.tif</code>) menjadi grid heksagonal
-                    <b>Uber H3</b>. Setiap pixel raster dipetakan ke H3 cell index,
-                    lalu diagregasi (rata-rata) per cell.
-                </p>
-                <p><b>Cara Kerja</b></p>
-                <ol style="padding-left:18px; color:{t['teks2']};">
-                    <li>Pilih <b>raster layer</b> dari canvas QGIS</li>
-                    <li>Atur <b>H3 Resolution</b> (0-15) &mdash; semakin tinggi, semakin detail</li>
-                    <li>Klik <b>Process</b> untuk memulai konversi</li>
-                    <li>Output berupa <b>GeoJSON</b> (dengan geometri) atau <b>CSV</b> (centroid)</li>
-                </ol>
-                <p><b>H3 Resolution Reference</b></p>
-                <p style="color:{t['teks2']}; font-size:11px;">
-                    Semakin tinggi level, semakin kecil &amp; detail hexagon:
-                </p>
-                <table width="100%" cellspacing="0" cellpadding="3" style="font-size:11px;">
-                    <tr style="background:{t['lunak']};"><th align="center">Res</th><th align="left">Edge Length</th><th align="left">Hex Area</th></tr>
-                    {resolusi}
-                </table>
-                <p style="color:{t['redup']}; font-size:11px; margin-top:4px;">
-                    * Res 8-10 di-highlight &mdash; paling umum digunakan untuk analisis kebencanaan
-                </p>
-                <p><b>Fitur</b></p>
-                <ul style="padding-left:18px; color:{t['teks2']};">
-                    <li><b>Optimized engine</b> &mdash; hanya memproses pixel valid (NoData di-skip otomatis)</li>
-                    <li><b>Auto-detect</b> resolusi H3 optimal berdasarkan ukuran pixel raster</li>
-                    <li><b>Hierarchy Builder</b> &mdash; agregasi multi-level dengan styling otomatis</li>
-                    <li><b>PostgreSQL export</b> &mdash; simpan h3_index + value ke database</li>
-                </ul>
-                <p style="color:{t['redup']}; font-size:11px;">
-                    <b>Plugin:</b> Raster to H3 Converter v{ts.versi()}<br>
-                    <b>Developer:</b> Dewa Putu Adikarma Mandala<br>
-                    <b>AI-assisted by:</b> ChatGPT (GPT-4o) &amp; Claude (Anthropic)<br>
-                    <b>H3 Library:</b> Uber H3 v3 / v4<br>
-                    <b>Engine:</b> Chunked vectorized (NumPy + Pandas)
-                </p>
-            """)
-        dialog.saat_tema(isi_bantuan)
+            help_panel.setHtml(bahasa.BANTUAN[bahasa.kini].format(resolusi=resolusi, versi=ts.versi(), **t))
+        dialog.saat_ubah(isi_bantuan)
 
         bantuan = QWidget()
         kolom = QHBoxLayout(bantuan)
@@ -243,10 +208,10 @@ class RasterToH3Plugin:
 
         # Raster layer selector (single select with QComboBox)
         masukan = ts.formulir()
-        raster_combo = QComboBox()
+        raster_combo = ts.asli(QComboBox())
         raster_names = [layer.name() for layer in layers]
         raster_combo.addItems(raster_names)
-        masukan.addRow("Raster Layer", raster_combo)
+        masukan.addRow("Layer raster", raster_combo)
 
         # H3 resolution input (slider)
         res_layout = QHBoxLayout()
@@ -256,50 +221,40 @@ class RasterToH3Plugin:
         res_slider.setMaximum(15)
         res_slider.setValue(9)
         res_slider.setTickPosition(QSlider.NoTicks)
-        res_value = ts.label("9", "angka")
+        res_value = ts.asli(ts.label("9", "angka"))
         res_value.setFixedWidth(24)
-        def update_estimated_time(val):
-            if self.total_pixels is None or self.optimal_level is None:
-                return
+        info = {}  # what is known of the chosen raster; "galat" when it cannot be read
+        kepala_log = [""]  # the summary on top of the log, as shown now; the process log comes below it
 
-            # Use valid_pixels for estimation (optimized method only processes valid pixels)
-            pixel_count = self.valid_pixels if self.valid_pixels is not None else self.total_pixels
-            nodata_pct = (1 - pixel_count / self.total_pixels) * 100 if self.total_pixels > 0 else 0
+        def ringkasan():
+            """What the raster holds, and what the chosen level means for it."""
+            if "galat" in info:
+                return tr("Metadata raster tidak terbaca: {e}", e=info["galat"])
+            r = res_slider.value()
+            persen = 100 * info["sah"] / max(1, info["piksel"])
+            detik = max(info["sah"] / 100_000 * 1.3 ** (r - info["cocok"]), 0.5)  # about 1 second per 100,000 valid pixels at the best level; finer levels have more cells
+            luas = h3.int_luas(h3.int_titik(info["lat"], info["lng"], r), unit="m^2")
+            m, kb = info["pikselM"], info["byte"] / 1024
+            return "\n".join((
+                tr("Ringkasan raster"),
+                tr("Ukuran piksel: ±{m} m ({luas} m²)", m=bil(m, 0 if m >= 10 else 2), luas=bil(info["luasPiksel"], 0 if m >= 10 else 2)),
+                tr("Ukuran raster: {kolom} kolom × {baris} baris, {n} piksel", kolom=bil(info["lebar"]), baris=bil(info["tinggi"]), n=bil(info["piksel"])),
+                tr("Piksel berisi data: {n} ({p}%)", n=bil(info["sah"]), p=bil(persen, 1)),
+                tr("Piksel NoData: {n} ({p}%), dilewati", n=bil(info["piksel"] - info["sah"]), p=bil(100 - persen, 1)),
+                tr("Ukuran berkas: {u}", u=f"{bil(kb, 1)} KB" if kb < 1024 else f"{bil(kb / 1024, 1)} MB"),
+                "",
+                tr("Saran level H3: minimal {a}, maksimal {b}, paling cocok {c}", a=info["minimal"], b=15, c=info["cocok"]),
+                tr("Perkiraan waktu level {r}: {t}", r=r, t=lama(detik)),
+                tr("Luas satu sel level {r} di lokasi raster: ±{luas}", r=r,
+                   luas=f"{bil(luas / 1e6, 0 if luas >= 1e8 else 2)} km²" if luas >= 1e5 else f"{bil(luas, 0 if luas >= 10 else 1)} m²"),
+            ))
 
-            # Optimized method: ~1 sec per 100K valid pixels (base at optimal level)
-            # Legacy method was ~10 sec per 1M total pixels
-            est_base_per_100k = 1.0  # 1 second per 100K valid pixels
-            scaling_factor = 1.3 ** (val - self.optimal_level)  # higher res = more H3 cells
-            est_time_sec = pixel_count / 100_000 * est_base_per_100k * scaling_factor
-            est_time_sec = max(est_time_sec, 0.5)  # minimum 0.5 sec
-
-            if est_time_sec < 60:
-                est_time_str = f"{est_time_sec:.1f} sec"
-            else:
-                est_time_str = f"{est_time_sec/60:.1f} min"
-
-            # Estimasi area hexagon H3 berdasarkan level slider (copy from update_metadata)
-            h3_edge_km = [
-                1107, 418, 158, 59, 22, 8.3, 3.1, 1.15,
-                0.43, 0.16, 0.06, 0.023, 0.0085, 0.0032, 0.0012, 0.00045
-            ]
-            edge_length_km = h3_edge_km[val] if val < len(h3_edge_km) else 0.00045
-            hex_area = 2.598 * (edge_length_km ** 2)
-            hex_area_m2 = hex_area * 1_000_000
-            new_hex_area_line = f"• Est. hexagon area : ~{hex_area:.4f} km² / {hex_area_m2:,.0f} m² (level {val})"
-
-            # Replace or append dynamic lines (estimated time, hex area)
-            lines = summary_text.toPlainText().splitlines()
-            filtered_lines = [line for line in lines
-                              if not line.startswith("Estimated time")
-                              and not line.startswith("• Est. hexagon area")
-                              and not line.startswith("• Est. duration")]
-            filtered_lines.append(f"Estimated time for level {val}: {est_time_str} (optimized method)")
-            filtered_lines.append(new_hex_area_line)
-            summary_text.setPlainText("\n".join(filtered_lines))
+        def tampilkan_ringkasan():
+            if info:
+                kepala_log[0] = ts.ganti_awal(summary_text, kepala_log[0], ringkasan())
         def on_slider_change(val):
             res_value.setText(str(val))
-            update_estimated_time(val)
+            tampilkan_ringkasan()
             # Update output path based on slider value
             ext = ".geojson" if geom_checkbox.isChecked() else ".csv"
             default_output_path = os.path.join(self._output_folder, f"h3_raster_output_{self._base_name}_{val}{ext}")
@@ -307,13 +262,13 @@ class RasterToH3Plugin:
         res_slider.valueChanged.connect(on_slider_change)
         res_layout.addWidget(res_slider)
         res_layout.addWidget(res_value)
-        masukan.addRow("H3 Resolution", res_layout)
+        masukan.addRow("Resolusi H3", res_layout)
 
         # Geom checkbox
-        geom_checkbox = QCheckBox("Include geometry in output")
+        geom_checkbox = QCheckBox("Sertakan geometri")
         geom_checkbox.setChecked(True)
         masukan.addRow("", geom_checkbox)
-        dialog.kartu("Raster and resolution").addLayout(masukan)
+        dialog.kartu("Raster dan resolusi").addLayout(masukan)
 
         summary_text = QTextEdit()
         summary_text.setReadOnly(True)
@@ -324,21 +279,21 @@ class RasterToH3Plugin:
         output_layout = QHBoxLayout()
         output_layout.setSpacing(8)
         output_input = QLineEdit()
-        output_button = ts.tombol("Browse")
+        output_button = ts.tombol("Telusuri…")
         output_layout.addWidget(output_input)
         output_layout.addWidget(output_button)
         keluaran = ts.formulir()
-        keluaran.addRow("Output File", output_layout)
+        keluaran.addRow("Berkas hasil", output_layout)
 
-        show_layer_checkbox = QCheckBox("Display output on canvas after processing")
+        show_layer_checkbox = QCheckBox("Tampilkan hasil di peta setelah selesai")
         show_layer_checkbox.setChecked(True)
         keluaran.addRow("", show_layer_checkbox)
 
         # === PostgreSQL Export Option ===
-        pg_checkbox = QCheckBox("Also export to PostgreSQL")
+        pg_checkbox = QCheckBox("Simpan juga ke PostgreSQL")
         pg_checkbox.setChecked(False)
         keluaran.addRow("", pg_checkbox)
-        kartu_keluaran = dialog.kartu("Output")
+        kartu_keluaran = dialog.kartu("Hasil")
         kartu_keluaran.addLayout(keluaran)
 
         pg_group = QWidget()
@@ -356,15 +311,15 @@ class RasterToH3Plugin:
         pg_form.addRow("Port", pg_port)
         pg_form.addRow("Database", pg_dbname)
         pg_form.addRow("Schema", pg_schema)
-        pg_form.addRow("Table", pg_table)
-        pg_form.addRow("Username", pg_user)
-        pg_form.addRow("Password", pg_password)
-        pg_test_btn = ts.tombol("Test Connection")
+        pg_form.addRow("Tabel", pg_table)
+        pg_form.addRow("Nama pengguna", pg_user)
+        pg_form.addRow("Kata sandi", pg_password)
+        pg_test_btn = ts.tombol("Uji koneksi")
         pg_form.addRow("", pg_test_btn)
         pg_group.setVisible(False)
         kartu_keluaran.addWidget(pg_group)
 
-        kartu_log = dialog.kartu("Metadata and process log")
+        kartu_log = dialog.kartu("Metadata dan catatan proses")
         kartu_log.addWidget(progress_bar)
         kartu_log.addWidget(summary_text)
 
@@ -396,9 +351,9 @@ class RasterToH3Plugin:
                     password=params["password"]
                 )
                 conn.close()
-                summary_text.append("PostgreSQL connection successful!")
+                summary_text.append(tr("Koneksi PostgreSQL berhasil."))
             except Exception as e:
-                summary_text.append(f"PostgreSQL connection failed: {str(e)}")
+                summary_text.append(tr("Koneksi PostgreSQL gagal: {e}", e=e))
 
         pg_test_btn.clicked.connect(test_pg_connection)
 
@@ -406,71 +361,30 @@ class RasterToH3Plugin:
         def update_metadata(index):
             selected_layer = layers[index]
             tif_path = selected_layer.source()
+            info.clear()
             try:
-                with rasterio.open(tif_path) as src:
-                    transform = src.transform
-                    res_x = abs(transform.a)
-                    res_y = abs(transform.e)
-                    pixel_area = res_x * res_y
-                    total_pixels = src.width * src.height
-                    file_size = os.path.getsize(tif_path)
-                    file_size_kb = file_size / 1024
-                    file_size_str = f"{file_size_kb:.2f} KB" if file_size_kb < 1024 else f"{file_size_kb/1024:.2f} MB"
-
-                    # H3 level estimation
-                    h3_edge_meters = [
-                        1107000, 418000, 158000, 59000, 22000, 8300, 3100, 1150,
-                        430, 160, 60, 23, 8.5, 3.2, 1.2, 0.45
-                    ]
-                    avg_pixel = (res_x + res_y) / 2
-                    optimal_level = next((i for i, edge in enumerate(h3_edge_meters) if avg_pixel >= edge), 15)
-                    min_pixel = avg_pixel * 10
-                    min_level = next((i for i, edge in enumerate(h3_edge_meters) if min_pixel >= edge), 15)
-                    max_level = 15
-
-                    # Quick NoData scan to count valid pixels (fast with NumPy)
-                    try:
-                        raster_data = src.read(1)
-                        nodata_val = src.nodata
-                        if np.issubdtype(raster_data.dtype, np.floating):
-                            if nodata_val is not None:
-                                valid_mask = (raster_data != nodata_val) & ~np.isnan(raster_data)
-                            else:
-                                valid_mask = ~np.isnan(raster_data)
-                        else:
-                            if nodata_val is not None:
-                                valid_mask = raster_data != int(nodata_val)
-                            else:
-                                valid_mask = np.ones(raster_data.shape, dtype=bool)
-                        valid_pixels = int(np.count_nonzero(valid_mask))
-                        del raster_data, valid_mask  # free memory
-                    except Exception:
-                        valid_pixels = total_pixels  # fallback: assume all valid
-
-                    self.valid_pixels = valid_pixels
-                    nodata_pct = (1 - valid_pixels / total_pixels) * 100 if total_pixels > 0 else 0
-
-                    # Summary tanpa estimasi durasi & hex area (akan diisi oleh update_estimated_time)
-                    summary_text.setText(
-                        f"Raster Metadata Summary\n"
-                        f"Pixel size       : {res_x:.2f} m x {res_y:.2f} m\n"
-                        f"Pixel area       : {pixel_area:.2f} m²\n"
-                        f"Raster dimension : {src.width} cols x {src.height} rows\n"
-                        f"Total pixels     : {total_pixels:,}\n"
-                        f"Valid pixels     : {valid_pixels:,} ({100 - nodata_pct:.1f}%)\n"
-                        f"NoData pixels    : {total_pixels - valid_pixels:,} ({nodata_pct:.1f}%) — will be skipped\n"
-                        f"File size        : {file_size_str}\n"
-                        f"\n"
-                        f"Important Notes\n"
-                        f"• H3 recommendation : Min {min_level}, Max {max_level}, Optimal {optimal_level}\n"
-                        f"\n"
-                        f"Only {valid_pixels:,} valid pixels will be processed (NoData skipped automatically)."
-                    )
-                    # Store total_pixels and optimal_level for later use
-                    self.total_pixels = total_pixels
-                    self.optimal_level = optimal_level
+                info.update(ps.info_raster(tif_path), byte=os.path.getsize(tif_path))
+                info["piksel"] = info["lebar"] * info["tinggi"]
+                # H3 level estimation: in metres on the ground, also for a raster whose own unit is degrees
+                h3_edge_meters = [
+                    1107000, 418000, 158000, 59000, 22000, 8300, 3100, 1150,
+                    430, 160, 60, 23, 8.5, 3.2, 1.2, 0.45
+                ]
+                info["cocok"], info["minimal"] = (next((i for i, edge in enumerate(h3_edge_meters) if m >= edge), 15) for m in (info["pikselM"], info["pikselM"] * 10))
+                # Quick NoData scan to count valid pixels (fast with NumPy)
+                try:
+                    with rasterio.open(tif_path) as src:
+                        raster_data, nodata_val = src.read(1), src.nodata
+                    sah = np.ones(raster_data.shape, dtype=bool) if nodata_val is None else raster_data != nodata_val
+                    if np.issubdtype(raster_data.dtype, np.floating):
+                        sah &= ~np.isnan(raster_data)
+                    info["sah"] = int(np.count_nonzero(sah))
+                except Exception:
+                    info["sah"] = info["piksel"]  # fallback: assume all valid
             except Exception as e:
-                summary_text.setText(f"Failed to read raster metadata: {str(e)}")
+                info["galat"] = str(e)
+            summary_text.clear()
+            kepala_log[0] = ""
             # After reading tif_path, set up output folder, base_name, etc.
             self._input_folder = os.path.dirname(tif_path)
             # Check if folder is writable, otherwise fallback to ~/H3_Outputs
@@ -482,18 +396,17 @@ class RasterToH3Plugin:
             ext = ".geojson" if geom_checkbox.isChecked() else ".csv"
             default_output_path = os.path.join(self._output_folder, f"h3_raster_output_{self._base_name}_{res_slider.value()}{ext}")
             output_input.setText(default_output_path)
-            # Update estimated time after updating metadata
-            update_estimated_time(res_slider.value())
+            tampilkan_ringkasan()
 
         # Connect raster_combo index change to update_metadata
         raster_combo.currentIndexChanged.connect(update_metadata)
         # Initial metadata update
         update_metadata(0)
-        update_estimated_time(9)
+        dialog.saat_ubah(lambda _: tampilkan_ringkasan())
 
         def select_output_file():
-            filetype = "GeoJSON files (*.geojson)" if geom_checkbox.isChecked() else "CSV files (*.csv)"
-            path, _ = QFileDialog.getSaveFileName(None, "Save Output File", "", filetype)
+            filetype = tr("Berkas GeoJSON (*.geojson)") if geom_checkbox.isChecked() else tr("Berkas CSV (*.csv)")
+            path, _ = QFileDialog.getSaveFileName(None, tr("Simpan hasil"), "", filetype)
             if path:
                 output_input.setText(path)
         output_button.clicked.connect(select_output_file)
@@ -506,12 +419,12 @@ class RasterToH3Plugin:
         geom_checkbox.stateChanged.connect(update_output_extension)
 
         # === 4. Tombol dan Logika Proses ===
-        cancel_button = ts.tombol("Close")
+        cancel_button = ts.tombol("Tutup")
         cancel_button.clicked.connect(dialog.reject)
-        self.cancel_button = ts.tombol("Cancel Process")
+        self.cancel_button = ts.tombol("Batalkan proses")
         self.cancel_button.clicked.connect(lambda: setattr(self, 'cancel_requested', True))
         self.cancel_button.setVisible(False)  # only while a conversion runs
-        process_button = ts.tombol("Process", utama=True)
+        process_button = ts.tombol("Proses", utama=True)
         process_button.clicked.connect(lambda: start_processing())
         for b in (cancel_button, self.cancel_button, process_button):
             dialog.kaki.addWidget(b)
@@ -536,8 +449,8 @@ class RasterToH3Plugin:
             # Do not clear summary_text; just append log process below existing content
             import time as _time
             total_start_time = _time.time()
-            summary_text.append("Starting processing... Please wait while we convert the raster to H3 grid.")
-            log_message("Starting H3 raster conversion process...")
+            summary_text.append("")
+            log_message(tr("Konversi raster ke H3 dimulai, mohon tunggu…"))
 
             selected_layer = layers[raster_combo.currentIndex()]
             resolution = res_slider.value()
@@ -551,32 +464,29 @@ class RasterToH3Plugin:
                 base_name_local = os.path.splitext(os.path.basename(tif_path))[0]
                 output_path = os.path.join(output_folder_local, f"h3_raster_output_{base_name_local}_{resolution}{'.geojson' if include_geom else '.csv'}")
 
-                summary_text.append(f"\nProcessing layer: {selected_layer.name()}")
-                log_message(f"Reading raster file for {selected_layer.name()} ...")
-                log_message("Converting raster pixels into H3 hexagons...")
+                log_message(tr("Layer: {nama}", nama=selected_layer.name()))
                 gdf = self.raster_to_h3(
                     tif_path, resolution, include_geom, summary_text, progress_bar
                 )
                 # Check for cancel
                 if hasattr(self, "cancel_requested") and self.cancel_requested:
-                    log_message("Process cancelled by user.")
+                    log_message(tr("Dibatalkan."))
                     self.cancel_button.setVisible(False)
                     cancel_button.setVisible(True)
                     process_button.setEnabled(True)
                     return
-                log_message("Extraction complete.")
-                log_message(f"Writing output file ({len(gdf):,} features)...")
+                log_message(tr("Menulis berkas hasil ({n} sel)…", n=bil(len(gdf))))
                 QApplication.processEvents()
 
                 import time as _time
                 save_start = _time.time()
 
                 if include_geom:
-                    log_message("   Format: GeoJSON (with geometry)")
+                    log_message(tr("   Format: GeoJSON (dengan geometri)"))
                     QApplication.processEvents()
                     gdf.to_file(output_path, driver='GeoJSON')
                 else:
-                    log_message("   Format: CSV (centroid coordinates)")
+                    log_message(tr("   Format: CSV (titik pusat sel)"))
                     QApplication.processEvents()
                     # Vectorized CSV export (jauh lebih cepat dari iterrows)
                     h3_indices_list = gdf['h3_index'].tolist()
@@ -594,54 +504,42 @@ class RasterToH3Plugin:
 
                 save_elapsed = _time.time() - save_start
                 file_size = os.path.getsize(output_path)
-                file_size_str = f"{file_size / 1024:.1f} KB" if file_size < 1024 * 1024 else f"{file_size / 1024 / 1024:.1f} MB"
-                log_message(f"Output file saved: {file_size_str} ({save_elapsed:.1f}s)")
-                log_message(f"   Path: {output_path}")
+                file_size_str = f"{bil(file_size / 1024, 1)} KB" if file_size < 1024 * 1024 else f"{bil(file_size / 1024 / 1024, 1)} MB"
+                log_message(tr("Berkas hasil tersimpan: {u} ({t} detik)", u=file_size_str, t=bil(save_elapsed, 1)))
+                log_message(tr("   Lokasi: {path}", path=output_path))
 
                 # --- PostgreSQL Export ---
                 if pg_checkbox.isChecked():
-                    log_message("Exporting to PostgreSQL...")
+                    log_message(tr("Menyimpan ke PostgreSQL…"))
                     try:
                         pg_params = get_pg_params()
                         pg_rows = self.export_to_postgresql(
                             gdf, pg_params, resolution, selected_layer.name(), log_message
                         )
-                        log_message(f"PostgreSQL export complete: {pg_rows} rows inserted.")
+                        log_message(tr("Tersimpan di PostgreSQL: {n} baris.", n=bil(pg_rows)))
                     except Exception as pg_err:
-                        log_message(f"PostgreSQL export failed: {str(pg_err)}")
+                        log_message(tr("Gagal menyimpan ke PostgreSQL: {e}", e=pg_err))
 
                 if show_layer:
-                    log_message("Loading H3 layer to QGIS canvas...")
-                    QApplication.processEvents()
-                    vlayer = QgsVectorLayer(output_path, f"H3 Raster ({selected_layer.name()})", "ogr")
+                    vlayer = QgsVectorLayer(output_path, tr("Raster H3 ({nama})", nama=selected_layer.name()), "ogr")
                     QgsProject.instance().addMapLayer(vlayer)
-                    log_message("H3 layer added to canvas.")
+                    log_message(tr("Layer H3 ditambahkan ke peta."))
 
                 total_elapsed = _time.time() - total_start_time
-                if total_elapsed < 60:
-                    elapsed_str = f"{total_elapsed:.1f} sec"
-                else:
-                    elapsed_str = f"{total_elapsed / 60:.1f} min"
-
-                log_message("\nRaster to H3 Extraction Summary")
-                log_message(f"Raster file     : {tif_path}")
-                log_message(f"H3 resolution   : {resolution}")
-                log_message(f"Total H3 cells  : {len(gdf)}")
-                log_message(f"Total time      : {elapsed_str}")
+                log_message(tr("\nRingkasan konversi"))
+                log_message(tr("Berkas raster: {path}", path=tif_path))
+                log_message(tr("Resolusi H3: {r}", r=resolution))
+                log_message(tr("Jumlah sel H3: {n}", n=bil(len(gdf))))
+                log_message(tr("Waktu seluruhnya: {t}", t=lama(total_elapsed)))
                 # Show additional notification dialog with total hexagons and ask about hierarchy
-                reply = QMessageBox.question(
-                    dialog,
-                    "Processing Complete",
-                    f"Raster conversion complete for '{selected_layer.name()}'.\nTotal H3 hexagons: {len(gdf)}\n\nWould you like to open the H3 Hierarchy Builder to continue?",
-                    QMessageBox.Yes | QMessageBox.No
-                )
-                if reply == QMessageBox.Yes:
+                if ts.tanya(dialog, tr("Konversi selesai"), tr("Raster \"{nama}\" sudah dikonversi menjadi {n} sel H3.\n\nBuka Hierarki H3 untuk melanjutkan?",
+                                                               nama=selected_layer.name(), n=bil(len(gdf)))):
                     try:
                         from .h3_hierarchy_builder import HierarchyDialog
                         dlg = HierarchyDialog(dialog)
                         dlg.exec_()
                     except Exception as e:
-                        QMessageBox.warning(dialog, "Hierarchy Error", f"Failed to open hierarchy builder: {str(e)}")
+                        QMessageBox.warning(dialog, tr("Galat"), tr("Hierarki H3 gagal dibuka: {e}", e=e))
 
                 self.cancel_button.setVisible(False)
                 cancel_button.setVisible(True)
@@ -650,14 +548,14 @@ class RasterToH3Plugin:
                 self.cancel_button.setVisible(False)
                 cancel_button.setVisible(True)
                 process_button.setEnabled(True)
-                QMessageBox.critical(dialog, "Error", str(e))
+                QMessageBox.critical(dialog, tr("Galat"), str(e))
 
         try:
             dialog.exec_()
         except Exception as e:
             import traceback
             error_msg = traceback.format_exc()
-            QMessageBox.critical(None, "Plugin Error", f"Unexpected error occurred:\n\n{error_msg}")
+            QMessageBox.critical(None, tr("Galat plugin"), tr("Terjadi galat yang tidak terduga:\n\n{e}", e=error_msg))
 
     def raster_to_h3(self, tif_path, resolution, include_geom=True, summary_text=None, progress_bar=None):
         """
@@ -684,8 +582,8 @@ class RasterToH3Plugin:
             )
             return gdf
         except Exception as e:
-            log(f"Optimized method failed: {str(e)}")
-            log("Falling back to legacy per-pixel method...")
+            log(tr("Cara cepat gagal: {e}", e=e))
+            log(tr("Beralih ke cara lama, piksel demi piksel…"))
             return self._raster_to_h3_legacy(
                 tif_path, resolution, include_geom, summary_text, progress_bar
             )
@@ -710,7 +608,7 @@ class RasterToH3Plugin:
 
             # === Tahap 1: Safe NoData Filter ===
             t1 = _time.time()
-            log_fn("[1/5] Filtering valid pixels...")
+            log_fn(tr("[1/5] Memilih piksel berisi data…"))
             if progress_bar:
                 progress_bar.setValue(5)
 
@@ -732,19 +630,19 @@ class RasterToH3Plugin:
             values = raster[rows_idx, cols_idx].astype(np.float64)
             total_valid = len(values)
 
-            log_fn(f"   Total pixels: {raster.shape[0] * raster.shape[1]:,}")
-            log_fn(f"   Valid pixels: {total_valid:,}")
-            log_fn(f"   Skipped (NoData/NaN): {raster.shape[0] * raster.shape[1] - total_valid:,}")
+            log_fn(tr("   Seluruh piksel: {n}", n=bil(raster.size)))
+            log_fn(tr("   Berisi data: {n}", n=bil(total_valid)))
+            log_fn(tr("   Dilewati (NoData/NaN): {n}", n=bil(raster.size - total_valid)))
 
             if total_valid == 0:
-                log_fn("No valid pixels found.")
+                log_fn(tr("Tidak ada piksel berisi data."))
                 return gpd.GeoDataFrame(columns=["h3_index", "value"], crs="EPSG:4326")
 
-            log_fn(f"   Done in {_time.time() - t1:.1f}s")
+            log_fn(tr("   Selesai dalam {t} detik", t=bil(_time.time() - t1, 1)))
 
             # === Tahap 2: Batch Coordinate Generation ===
             t2 = _time.time()
-            log_fn("[2/5] Generating pixel coordinates (batch)...")
+            log_fn(tr("[2/5] Menghitung koordinat piksel…"))
             if progress_bar:
                 progress_bar.setValue(15)
 
@@ -752,13 +650,13 @@ class RasterToH3Plugin:
             xs = np.array(xs, dtype=np.float64)
             ys = np.array(ys, dtype=np.float64)
 
-            log_fn(f"   Done in {_time.time() - t2:.1f}s")
+            log_fn(tr("   Selesai dalam {t} detik", t=bil(_time.time() - t2, 1)))
 
             # === Tahap 3: Chunked CRS Transform ===
             t3 = _time.time()
             need_transform = str(src_crs) != 'EPSG:4326'
             n_chunks = max(1, (total_valid + CHUNK_SIZE - 1) // CHUNK_SIZE)
-            log_fn(f"[3/5] CRS transform → EPSG:4326 ({'chunked: ' + str(n_chunks) + ' batches' if need_transform else 'already EPSG:4326'})...")
+            log_fn(tr("[3/5] Mengubah koordinat ke EPSG:4326 ({n} bagian)…", n=n_chunks) if need_transform else tr("[3/5] Koordinat sudah EPSG:4326, tidak perlu diubah."))
 
             all_lons = np.empty(total_valid, dtype=np.float64)
             all_lats = np.empty(total_valid, dtype=np.float64)
@@ -766,7 +664,6 @@ class RasterToH3Plugin:
             for i in range(n_chunks):
                 # Cancel check per chunk
                 if hasattr(self, 'cancel_requested') and self.cancel_requested:
-                    log_fn("Process cancelled by user.")
                     return gpd.GeoDataFrame(columns=["h3_index", "value"], crs="EPSG:4326")
 
                 start = i * CHUNK_SIZE
@@ -789,14 +686,14 @@ class RasterToH3Plugin:
                     progress_bar.setValue(progress)
 
                 if n_chunks > 1:
-                    log_fn(f"   Chunk {i+1}/{n_chunks}: {end - start:,} pixels transformed")
+                    log_fn(tr("   Bagian {i}/{n}: {p} piksel", i=i + 1, n=n_chunks, p=bil(end - start)))
                     QApplication.processEvents()
 
-            log_fn(f"   Done in {_time.time() - t3:.1f}s")
+            log_fn(tr("   Selesai dalam {t} detik", t=bil(_time.time() - t3, 1)))
 
             # === Tahap 4: H3 Convert + Aggregasi ===
             t4 = _time.time()
-            log_fn(f"[4/5] Converting {total_valid:,} pixels to H3 (resolution {resolution})...")
+            log_fn(tr("[4/5] Memasukkan {n} piksel ke sel H3 (resolusi {r})…", n=bil(total_valid), r=resolution))
             if progress_bar:
                 progress_bar.setValue(55)
 
@@ -808,7 +705,6 @@ class RasterToH3Plugin:
             for i in range(n_h3_chunks):
                 # Cancel check
                 if hasattr(self, 'cancel_requested') and self.cancel_requested:
-                    log_fn("Process cancelled by user.")
                     return gpd.GeoDataFrame(columns=["h3_index", "value"], crs="EPSG:4326")
 
                 start = i * h3_chunk_size
@@ -825,11 +721,11 @@ class RasterToH3Plugin:
                     progress_bar.setValue(progress)
 
                 if n_h3_chunks > 1:
-                    log_fn(f"   H3 chunk {i+1}/{n_h3_chunks}: {end - start:,} pixels converted")
+                    log_fn(tr("   Bagian {i}/{n}: {p} piksel", i=i + 1, n=n_h3_chunks, p=bil(end - start)))
                     QApplication.processEvents()
 
             # Aggregate using pandas groupby (much faster than manual dict)
-            log_fn("Aggregating values per H3 cell (pandas groupby)...")
+            log_fn(tr("Merata-ratakan nilai per sel H3…"))
             df = pd.DataFrame({
                 'h3_index': h3_indices,
                 'value': values
@@ -840,15 +736,15 @@ class RasterToH3Plugin:
 
             result = df.groupby('h3_index', as_index=False)['value'].mean()
             unique_cells = len(result)
-            log_fn(f"   Unique H3 cells: {unique_cells:,}")
-            log_fn(f"   Compression ratio: {total_valid:,} pixels → {unique_cells:,} cells ({total_valid / max(1, unique_cells):.1f}:1)")
-            log_fn(f"   Done in {_time.time() - t4:.1f}s")
+            log_fn(tr("   Sel H3: {n}", n=bil(unique_cells)))
+            log_fn(tr("   Pemampatan: {p} piksel menjadi {n} sel ({x}:1)", p=bil(total_valid), n=bil(unique_cells), x=bil(total_valid / max(1, unique_cells), 1)))
+            log_fn(tr("   Selesai dalam {t} detik", t=bil(_time.time() - t4, 1)))
 
             # === Tahap 5: Build GeoDataFrame ===
             t5 = _time.time()
             if include_geom:
                 total_geom = len(result)
-                log_fn(f"[5/5] Generating {total_geom:,} hexagon geometries...")
+                log_fn(tr("[5/5] Membuat {n} geometri heksagon…", n=bil(total_geom)))
                 if progress_bar:
                     progress_bar.setValue(88)
                 QApplication.processEvents()
@@ -867,19 +763,18 @@ class RasterToH3Plugin:
                         pct = count / total_geom * 100
                         if progress_bar:
                             progress_bar.setValue(88 + int(pct * 0.10))  # 88-98%
-                        log_fn(f"   Geometries: {count:,}/{total_geom:,} ({pct:.0f}%)")
+                        log_fn(tr("   Geometri: {i}/{n} ({p}%)", i=bil(count), n=bil(total_geom), p=bil(pct)))
                         QApplication.processEvents()
 
                 result['geometry'] = geometries
 
             gdf = gpd.GeoDataFrame(result, crs="EPSG:4326")
-            log_fn(f"   Done in {_time.time() - t5:.1f}s")
+            log_fn(tr("   Selesai dalam {t} detik", t=bil(_time.time() - t5, 1)))
 
             if progress_bar:
                 progress_bar.setValue(100)
 
-            log_fn(f"GeoDataFrame created: {len(gdf):,} features")
-            log_fn(f"Optimized conversion complete.")
+            log_fn(tr("Konversi selesai."))
             QApplication.processEvents()
             return gdf
 
@@ -899,8 +794,6 @@ class RasterToH3Plugin:
 
             for row in range(raster.shape[0]):
                 if hasattr(self, 'cancel_requested') and self.cancel_requested:
-                    if summary_text:
-                        summary_text.append("Process cancelled by user.")
                     break
                 for col in range(raster.shape[1]):
                     value = raster[row, col]
@@ -925,7 +818,7 @@ class RasterToH3Plugin:
                 if row % 10 == 0 and progress_bar is not None and summary_text is not None:
                     progress = int(row / raster.shape[0] * 100)
                     progress_bar.setValue(progress)
-                    msg = f"[Legacy] Processing row {row}/{raster.shape[0]}"
+                    msg = tr("[Cara lama] Baris {i}/{n}", i=row, n=raster.shape[0])
                     summary_text.append(msg)
                     QApplication.processEvents()
                     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -973,9 +866,9 @@ class RasterToH3Plugin:
         # Sanitize schema/table names (allow only alphanumeric + underscore)
         import re
         if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', schema):
-            raise ValueError(f"Invalid schema name: {schema}")
+            raise ValueError(tr("Nama schema tidak sah: {n}", n=schema))
         if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', table):
-            raise ValueError(f"Invalid table name: {table}")
+            raise ValueError(tr("Nama tabel tidak sah: {n}", n=table))
 
         conn = psycopg2.connect(
             host=pg_params["host"],
@@ -1002,7 +895,7 @@ class RasterToH3Plugin:
         """)
 
         if log_fn:
-            log_fn(f"Table \"{schema}\".\"{table}\" ready. Inserting {len(gdf)} rows...")
+            log_fn(tr("Tabel \"{skema}\".\"{tabel}\" siap. Menyimpan {n} baris…", skema=schema, tabel=table, n=bil(len(gdf))))
 
         # Prepare data tuples
         data = [

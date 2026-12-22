@@ -13,6 +13,7 @@ from qgis.core import (
 from . import h3_compat as h3c
 from . import hasil_sik as hs
 from . import tampilan_sik as ts
+from .bahasa import bil, tr
 
 GEOM = {"sel": "Polygon", "poligon": "MultiPolygon", "titik": "Point"}
 TIPE = {"teks": (QVariant.String, "string"), "bulat": (QVariant.LongLong, "integer"), "desimal": (QVariant.Double, "double")}
@@ -22,7 +23,7 @@ TRANSPARAN = {"sel": 0.72, "poligon": 1, "titik": 1}
 def _geometri(jenis, tempat):
     if jenis == "sel":
         if not h3c.h3_is_valid(tempat):
-            raise hs.BerkasSalah(f'Berkas rusak: "{tempat}" bukan sel H3.')
+            raise hs.BerkasSalah(tr('Berkas rusak: "{t}" bukan sel H3.', t=tempat))
         return QgsGeometry.fromPolygonXY([[QgsPointXY(lng, lat) for lat, lng in h3c.h3_to_geo_boundary(tempat)]])
     if jenis == "titik":
         return QgsGeometry.fromPointXY(QgsPointXY(*tempat))
@@ -127,7 +128,7 @@ def buka_hasil(path, proyek=None):
     layer, gpkg = buat_layer(h, _nama_gpkg(path), proyek)
     ada = [lap["id"] for lap in h["lapisan"]]
     utama = next((u for u in UTAMA if u in ada), None)
-    grup = proyek.layerTreeRoot().insertGroup(0, h["judul"] or "Hasil SIK")
+    grup = proyek.layerTreeRoot().insertGroup(0, h["judul"] or tr("Hasil SIK"))
     for lay, lap in zip(layer, h["lapisan"]):
         proyek.addMapLayer(lay, False)
         simpul = grup.insertLayer(0, lay)
@@ -136,7 +137,7 @@ def buka_hasil(path, proyek=None):
     return h, layer, gpkg
 
 
-LAMBANG = {"sel": ("⬢", "sel"), "titik": ("●", "titik"), "poligon": ("▬", "bidang")}
+LAMBANG = {"sel": ("⬢", "{n} sel"), "titik": ("●", "{n} titik"), "poligon": ("▬", "{n} bidang")}
 
 
 class KeteranganHasil(ts.Jendela):
@@ -144,9 +145,11 @@ class KeteranganHasil(ts.Jendela):
 
     def __init__(self, h, gpkg, induk=None):
         super().__init__("Hasil SIK terbuka", h["judul"], induk, 660)
+        ts.asli(self.subjudul)
         if not gpkg:
             self.isi.addWidget(ts.label("Lapisannya hanya ada di memori karena folder berkas tidak bisa ditulisi. Simpan sendiri sebelum menutup QGIS.", "awas", True))
-        k = self.kartu(f"{len(h['lapisan'])} lapisan ditambahkan")
+        k = self.kartu()
+        k.addWidget(self.hidup(ts.label("", "judulKartu"), lambda: tr("{n} lapisan ditambahkan", n=len(h["lapisan"]))))
         for lap in reversed(h["lapisan"]):  # as in the layer panel, top first
             lambang, satuan = LAMBANG[lap["jenis"]]
             tanda = lambda w: f'<span style="color:{w}">{lambang}</span> '
@@ -154,17 +157,17 @@ class KeteranganHasil(ts.Jendela):
             baris = QVBoxLayout()
             baris.setSpacing(2)
             atas = QHBoxLayout()
-            atas.addWidget(ts.label(tanda(g["warna"]) + nama if g["jenis"] == "garis" else nama, "label"), 1)
-            atas.addWidget(ts.label(f"{len(lap['isi']):,}".replace(",", ".") + f" {satuan}", "redup"))
+            atas.addWidget(ts.asli(ts.label(tanda(g["warna"]) + nama if g["jenis"] == "garis" else nama, "label")), 1)
+            atas.addWidget(self.hidup(ts.label("", "redup"), lambda s=satuan, n=len(lap["isi"]): tr(s, n=bil(n)) if n != 1 else tr(s.replace("{n}", "1"))))
             baris.addLayout(atas)
             if g["jenis"] != "garis":
-                baris.addWidget(ts.label(" &nbsp; ".join(tanda(x[-1]) + html.escape(x[-2]) for x in g["kelas"]), "redup", True))
+                baris.addWidget(ts.asli(ts.label(" &nbsp; ".join(tanda(x[-1]) + html.escape(x[-2]) for x in g["kelas"]), "redup", True)))
             k.addLayout(baris)
         if gpkg:
-            tempat = ts.label(f"Tersimpan di {html.escape(gpkg)}", "redup", True)
+            tempat = self.hidup(ts.label("", "redup", True), lambda: tr("Tersimpan di {path}", path=html.escape(gpkg)))
             tempat.setTextInteractionFlags(Qt.TextSelectableByMouse)
             k.addWidget(tempat)
-        self.teks = ts.label(html.escape(hs.keterangan(h)).replace("\n", "<br>"), "redup", True)
+        self.teks = self.hidup(ts.label("", "redup", True), lambda: html.escape(hs.keterangan(h)).replace("\n", "<br>"))
         self.teks.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.kartu("Sumber dan cara hitung").addWidget(self.teks)
         self.isi.addStretch()
@@ -174,7 +177,8 @@ class KeteranganHasil(ts.Jendela):
 
 
 def jalankan(iface):
-    path, _ = QFileDialog.getOpenFileName(iface.mainWindow(), "Buka hasil dashboard SIK", "", f"Hasil dashboard SIK (*{hs.EKSTENSI});;Semua berkas (*)")
+    ts.muat_bahasa()
+    path, _ = QFileDialog.getOpenFileName(iface.mainWindow(), tr("Buka hasil dashboard SIK"), "", tr("Hasil dashboard SIK (*{x});;Semua berkas (*)", x=hs.EKSTENSI))
     if not path:
         return
     QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -182,7 +186,7 @@ def jalankan(iface):
         h, layer, gpkg = buka_hasil(path)
     except (hs.BerkasSalah, OSError) as e:
         QApplication.restoreOverrideCursor()
-        QMessageBox.warning(iface.mainWindow(), "Berkas tidak bisa dibuka", str(e))
+        QMessageBox.warning(iface.mainWindow(), tr("Berkas tidak bisa dibuka"), str(e))
         return
     except Exception:
         QApplication.restoreOverrideCursor()

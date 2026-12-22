@@ -15,6 +15,7 @@ from qgis.core import (
 from . import h3_compat as h3c
 from . import paket_sik as ps
 from . import tampilan_sik as ts
+from .bahasa import bil, tr
 
 WARNA = {1: "#439458", 2: "#bb8300", 3: "#c53829"}  # the dashboard's class colours
 MAKS_GAMBAR = 150_000  # more hexagons than this make QGIS crawl; the package itself has no such limit
@@ -25,7 +26,7 @@ def angka(teks):
     try:
         return float(str(teks).strip().replace(",", "."))
     except ValueError:
-        raise ValueError(f'"{teks}" bukan angka.')
+        raise ValueError(tr('"{t}" bukan angka.', t=teks))
 
 
 def nama_berkas(jenis, nama):
@@ -51,7 +52,7 @@ def layer_paket(path, nama):
     for k in (3, 2, 1):
         simbol = QgsFillSymbol.createSimple({"color": WARNA[k], "outline_style": "no"})
         simbol.setColor(QColor(WARNA[k]))
-        kat.append(QgsRendererCategory(k, simbol, ps.KELAS[k]))
+        kat.append(QgsRendererCategory(k, simbol, tr(ps.KELAS[k])))
     lay.setRenderer(QgsCategorizedSymbolRenderer("kelas", kat))
     lay.setOpacity(0.75)
     return lay
@@ -82,15 +83,16 @@ class PaketDialog(ts.Jendela):
         super().__init__("Paket Bahaya SIK (H3)", "Raster bahaya menjadi paket grid H3 untuk dashboard", induk, 660)
         self.pekerja = None
         self.keluaran_diubah = False
+        self.info_raster = None  # what info_raster() gave, or the text of its error
         self.isi.addWidget(ts.label("Kelas tiap sel = kelas yang paling banyak mengisi sel itu; bila seri, dipakai kelas yang lebih tinggi. Hasilnya "
                                     "diimpor di dashboard: Kelola Data › Model Data Bahaya › Impor paket H3.", "redup", True))
 
         f = ts.formulir()
-        self.raster = QComboBox()
+        self.raster = ts.asli(QComboBox())
         for lay in QgsProject.instance().mapLayers().values():
             if isinstance(lay, QgsRasterLayer) and os.path.isfile(lay.source().split("|")[0]):
                 self.raster.addItem(lay.name(), lay.source().split("|")[0])
-        self.info = ts.label("", "redup", True)
+        self.info = ts.asli(ts.label("", "redup", True))
         self.band = QSpinBox()
         self.band.setMinimum(1)
         self.jenis = QComboBox()
@@ -181,6 +183,7 @@ class PaketDialog(ts.Jendela):
         self.nama.textChanged.connect(self.usul_keluaran)
         self.raster_berubah()
         self.skema_berubah()
+        self.hidup(self.info, self.teks_info)
 
     def _batas(self, form, label, nilai, inklusif, teks, saklar=None):
         w = QLineEdit(nilai)
@@ -206,19 +209,26 @@ class PaketDialog(ts.Jendela):
         path = self.raster.currentData()
         self.t_buat.setEnabled(bool(path))
         if not path:
-            self.info.setText("Belum ada layer raster berupa file di proyek ini. Muat dulu rasternya ke QGIS.")
-            return
+            return self.info.setText(self.teks_info())
         try:
-            i = ps.info_raster(path)
+            i = self.info_raster = ps.info_raster(path)
         except Exception as e:
-            self.info.setText(f"Raster tidak terbaca: {e}")
+            self.info_raster = str(e)
             self.t_buat.setEnabled(False)
-            return
+            return self.info.setText(self.teks_info())
         self.band.setMaximum(max(1, i["band"]))
         self.res.setCurrentIndex(self.res.findData(ps.saran_res(i["pikselM"])))
-        self.info.setText(f"{ps.ribu(i['lebar'])} × {ps.ribu(i['tinggi'])} piksel, ±{i['pikselM']:.0f} m, EPSG {i['epsg'] or '?'}, NoData {i['nodata']}"
-                          + ("" if i["pikselM"] <= 310 else ". Piksel lebih besar dari sel grid: batas di peta tidak lebih teliti dari rasternya."))
+        self.info.setText(self.teks_info())
         self.usul_keluaran()
+
+    def teks_info(self):
+        i = self.info_raster
+        if i is None:
+            return tr("Belum ada layer raster berupa file di proyek ini. Muat dulu rasternya ke QGIS.")
+        if isinstance(i, str):
+            return tr("Raster tidak terbaca: {e}", e=i)
+        return tr("{w} × {h} piksel, ±{m} m, EPSG {epsg}, NoData {nodata}", w=bil(i["lebar"]), h=bil(i["tinggi"]), m=bil(i["pikselM"]), epsg=i["epsg"] or "?", nodata=i["nodata"]) \
+            + ("" if i["pikselM"] <= 310 else tr(". Piksel lebih besar dari sel grid: batas di peta tidak lebih teliti dari rasternya."))
 
     def usul_keluaran(self):
         path = self.raster.currentData()
@@ -226,7 +236,7 @@ class PaketDialog(ts.Jendela):
             self.keluaran.setText(os.path.join(os.path.dirname(path), nama_berkas(self.jenis.currentData() or "bahaya", self.nama.text())))
 
     def pilih_keluaran(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Simpan paket", self.keluaran.text(), f"Paket SIK H3 (*{ps.EKSTENSI})")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Simpan paket"), self.keluaran.text(), tr("Paket SIK H3 (*{x})", x=ps.EKSTENSI))
         if path:
             self.keluaran.setText(path if path.endswith(ps.EKSTENSI) else path + ps.EKSTENSI)
             self.keluaran_diubah = True
@@ -238,7 +248,7 @@ class PaketDialog(ts.Jendela):
         if s == "kelas":
             return ps.aturan_kelas123()
         if not self.b1.text().strip() or not self.b2.text().strip():
-            raise ValueError("Isi batas Sedang dan Tinggi.")
+            raise ValueError(tr("Isi batas Sedang dan Tinggi."))
         return ps.aturan_batas(angka(self.b1.text()), angka(self.b2.text()), arah=self.arah.currentData(),
                                tidak_terpapar=angka(self.tt.text()) if self.tt_aktif.isChecked() else None,
                                tt_inklusif=self.tt_inkl.isChecked(), inklusif1=self.b1_inkl.isChecked(), inklusif2=self.b2_inkl.isChecked())
@@ -246,11 +256,11 @@ class PaketDialog(ts.Jendela):
     def isian(self):
         """Everything the package needs, or ValueError with what is missing."""
         if not self.jenis.currentData():
-            raise ValueError("Pilih jenis bahaya.")
+            raise ValueError(tr("Pilih jenis bahaya."))
         if not self.nama.text().strip():
-            raise ValueError("Isi nama model.")
+            raise ValueError(tr("Isi nama model."))
         if not self.keluaran.text().strip():
-            raise ValueError("Pilih tempat menyimpan paket.")
+            raise ValueError(tr("Pilih tempat menyimpan paket."))
         a = self.aturan()
         galat = ps.periksa_aturan(a)
         if galat:
@@ -268,10 +278,9 @@ class PaketDialog(ts.Jendela):
         try:
             isian = self.isian()
         except ValueError as e:
-            QMessageBox.warning(self, "Belum lengkap", str(e))
+            QMessageBox.warning(self, tr("Belum lengkap"), str(e))
             return
-        if os.path.exists(isian["keluaran"]) and QMessageBox.question(
-                self, "Timpa berkas?", f"{os.path.basename(isian['keluaran'])} sudah ada. Timpa?", QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+        if os.path.exists(isian["keluaran"]) and not ts.tanya(self, tr("Timpa berkas?"), tr("{nama} sudah ada. Timpa?", nama=os.path.basename(isian["keluaran"]))):
             return
         self.catatan.clear()
         self.batang.setValue(0)
@@ -280,7 +289,7 @@ class PaketDialog(ts.Jendela):
         self.isi.activate()
         self.pas()
         QTimer.singleShot(0, lambda: self.gulung.ensureWidgetVisible(self.catatan))  # after the layout knows its new height
-        self.t_buat.setText("Batalkan")
+        self.t_buat.setText(tr("Batalkan"))
         self.t_tutup.setEnabled(False)
         self.pekerja = PekerjaPaket(isian, self)
         self.pekerja.pesan.connect(self.catatan.append)
@@ -292,27 +301,27 @@ class PaketDialog(ts.Jendela):
     def _lepas(self):
         self.pekerja.wait()
         self.pekerja = None
-        self.t_buat.setText("Buat paket")
+        self.t_buat.setText(tr("Buat paket"))
         self.t_buat.setEnabled(True)
         self.t_tutup.setEnabled(True)
 
     def berhenti(self, galat):
         self._lepas()
         self.batang.setVisible(False)
-        self.catatan.append(f"Gagal: {galat}" if galat else "Dibatalkan; tidak ada berkas yang dibuat.")
+        self.catatan.append(tr("Gagal: {e}", e=galat) if galat else tr("Dibatalkan; tidak ada berkas yang dibuat."))
 
     def selesai(self, ket):
         path = self.pekerja.isian["keluaran"]
         self._lepas()
-        self.catatan.append(f"Selesai: {path}")
-        self.catatan.append("Berikutnya: dashboard › Kelola Data › Model Data Bahaya › Atur › Impor paket H3.")
+        self.catatan.append(tr("Selesai: {path}", path=path))
+        self.catatan.append(tr("Berikutnya: dashboard › Kelola Data › Model Data Bahaya › Atur › Impor paket H3."))
         if self.tampil.isChecked():
-            lay = layer_paket(path, f"{ket['nama']} (paket H3)")
+            lay = layer_paket(path, tr("{nama} (paket H3)", nama=ket["nama"]))
             if lay:
                 QgsProject.instance().addMapLayer(lay)
-                self.catatan.append("Celah kecil antara sel besar dan sel kecil hanya ada di gambar ini; dashboard tidak menampilkannya.")
+                self.catatan.append(tr("Celah kecil antara sel besar dan sel kecil hanya ada di gambar ini; dashboard tidak menampilkannya."))
             else:
-                self.catatan.append(f"Hasil tidak digambar di QGIS karena lebih dari {ps.ribu(MAKS_GAMBAR)} sel; paketnya tetap lengkap.")
+                self.catatan.append(tr("Hasil tidak digambar di QGIS karena lebih dari {n} sel; paketnya tetap lengkap.", n=bil(MAKS_GAMBAR)))
 
     def reject(self):
         if not self.pekerja:  # closing the window would destroy a running thread
