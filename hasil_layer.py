@@ -1,0 +1,175 @@
+"""Menu "Buka Hasil SIK…": the layers of a dashboard result file (hasil_sik.py) as one GeoPackage beside it, coloured as in the dashboard."""
+import os
+
+from qgis.PyQt.QtCore import Qt, QVariant
+from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtWidgets import QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QTextEdit, QVBoxLayout
+from qgis.core import (
+    QgsCategorizedSymbolRenderer, QgsCoordinateReferenceSystem, QgsFeature, QgsField, QgsFillSymbol, QgsGeometry, QgsGraduatedSymbolRenderer,
+    QgsLayerMetadata, QgsMarkerSymbol, QgsPointXY, QgsProject, QgsRendererCategory, QgsRendererRange, QgsSingleSymbolRenderer, QgsVectorFileWriter,
+    QgsVectorLayer
+)
+
+from . import h3_compat as h3c
+from . import hasil_sik as hs
+
+GEOM = {"sel": "Polygon", "poligon": "MultiPolygon", "titik": "Point"}
+TIPE = {"teks": (QVariant.String, "string"), "bulat": (QVariant.LongLong, "integer"), "desimal": (QVariant.Double, "double")}
+TRANSPARAN = {"sel": 0.72, "poligon": 1, "titik": 1}
+
+
+def _geometri(jenis, tempat):
+    if jenis == "sel":
+        if not h3c.h3_is_valid(tempat):
+            raise hs.BerkasSalah(f'Berkas rusak: "{tempat}" bukan sel H3.')
+        return QgsGeometry.fromPolygonXY([[QgsPointXY(lng, lat) for lat, lng in h3c.h3_to_geo_boundary(tempat)]])
+    if jenis == "titik":
+        return QgsGeometry.fromPointXY(QgsPointXY(*tempat))
+    return QgsGeometry.fromMultiPolygonXY([[[QgsPointXY(*t) for t in cincin]] for cincin in tempat])
+
+
+def _simbol(jenis, warna):
+    if jenis == "titik":
+        return QgsMarkerSymbol.createSimple({"name": "circle", "color": warna, "size": "1.6", "outline_style": "no"})
+    return QgsFillSymbol.createSimple({"color": warna, "outline_color": warna, "outline_width": "0.1"})
+
+
+def _gaya(lap):
+    g, jenis = lap["gaya"], lap["jenis"]
+    if g["jenis"] == "garis":
+        if jenis == "titik":
+            return QgsSingleSymbolRenderer(QgsMarkerSymbol.createSimple({"name": "circle", "color": g["warna"], "size": "3.4", "outline_color": "#ffffff", "outline_width": "0.5"}))
+        return QgsSingleSymbolRenderer(QgsFillSymbol.createSimple({"style": "no", "outline_color": g["warna"], "outline_width": "0.5"}))
+    if g["jenis"] == "rentang":
+        return QgsGraduatedSymbolRenderer(g["kolom"], [QgsRendererRange(a, b, _simbol(jenis, w), l) for a, b, l, w in g["kelas"]])
+    # a category without a value catches everything the others do not, here the cells without a class
+    return QgsCategorizedSymbolRenderer(g["kolom"], [QgsRendererCategory(QVariant() if v is None else v, _simbol(jenis, w), l) for v, l, w in g["kelas"]])
+
+
+def _isi_layer(lap):
+    """One layer of the file in memory."""
+    lay = QgsVectorLayer(f"{GEOM[lap['jenis']]}?crs=EPSG:4326", lap["nama"], "memory")
+    sel = lap["jenis"] == "sel"
+    kolom = ([QgsField("h3", QVariant.String, "string")] if sel else []) + [QgsField(n, *TIPE[t]) for n, t, _ in lap["kolom"]]
+    lay.dataProvider().addAttributes(kolom)
+    lay.updateFields()
+    fitur = []
+    for tempat, *nilai in lap["isi"]:
+        f = QgsFeature(lay.fields())
+        f.setGeometry(_geometri(lap["jenis"], tempat))
+        f.setAttributes(([tempat] if sel else []) + nilai)
+        fitur.append(f)
+    lay.dataProvider().addFeatures(fitur)
+    lay.updateExtents()
+    return lay
+
+
+def _nama_gpkg(path):
+    """hasil.sik-hasil.gz -> hasil.gpkg beside it; an existing file is never overwritten, it may be open or edited."""
+    dasar = path[:-len(hs.EKSTENSI)] if path.endswith(hs.EKSTENSI) else os.path.splitext(path)[0]
+    i, calon = 1, dasar + ".gpkg"
+    while os.path.exists(calon):
+        i += 1
+        calon = f"{dasar}-{i}.gpkg"
+    return calon
+
+
+def _rias(lay, lap, h):
+    """Colours, column labels and metadata; the same for a layer in the GeoPackage and one in memory."""
+    lay.setName(lap["nama"])
+    lay.setRenderer(_gaya(lap))
+    lay.setOpacity(TRANSPARAN[lap["jenis"]])
+    for n, _, label in lap["kolom"]:
+        lay.setFieldAlias(lay.fields().indexOf(n), label)
+    m = QgsLayerMetadata()
+    m.setTitle(f"{lap['nama']} · {h['judul']}")
+    m.setAbstract(hs.keterangan(h))
+    m.setRights(h["sumber"])
+    m.setCrs(QgsCoordinateReferenceSystem("EPSG:4326"))
+    lay.setMetadata(m)
+
+
+def buat_layer(h, gpkg, proyek):
+    """Every layer of h -> (layers in drawing order, bottom first; the GeoPackage path or None). When the folder cannot be written the layers stay in memory."""
+    memori = [_isi_layer(lap) for lap in h["lapisan"]]
+    for i, (lay, lap) in enumerate(zip(memori, h["lapisan"])):
+        o = QgsVectorFileWriter.SaveVectorOptions()
+        o.driverName, o.layerName = "GPKG", lap["id"]
+        o.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer if i else QgsVectorFileWriter.CreateOrOverwriteFile
+        if QgsVectorFileWriter.writeAsVectorFormatV3(lay, gpkg, proyek.transformContext(), o)[0] != QgsVectorFileWriter.NoError:
+            gpkg = None
+            break
+    hasil = []
+    if gpkg:
+        # first the styles, one layer open at a time (GDAL complains when the file is written while its other layers are open), then all of them
+        for lap in h["lapisan"]:
+            lay = QgsVectorLayer(f"{gpkg}|layername={lap['id']}", lap["nama"], "ogr")
+            _rias(lay, lap, h)
+            lay.saveStyleToDatabase(lap["id"], h["judul"], True, "")  # the GeoPackage opens with its colours elsewhere too
+            del lay
+        hasil = [QgsVectorLayer(f"{gpkg}|layername={lap['id']}", lap["nama"], "ogr") for lap in h["lapisan"]]
+    if not hasil or not all(lay.isValid() for lay in hasil):
+        hasil, gpkg = memori, None
+    for lay, lap in zip(hasil, h["lapisan"]):
+        _rias(lay, lap, h)
+    return hasil, gpkg
+
+
+# What is switched on at first: one filled layer, or they cover each other
+UTAMA = ("prioritas", "penduduk")
+
+
+def buka_hasil(path, proyek=None):
+    """File -> layers in a group at the top of the project. Returns (content, layers, GeoPackage path or None)."""
+    proyek = proyek or QgsProject.instance()
+    h = hs.baca_hasil(path)
+    layer, gpkg = buat_layer(h, _nama_gpkg(path), proyek)
+    ada = [lap["id"] for lap in h["lapisan"]]
+    utama = next((u for u in UTAMA if u in ada), None)
+    grup = proyek.layerTreeRoot().insertGroup(0, h["judul"] or "Hasil SIK")
+    for lay, lap in zip(layer, h["lapisan"]):
+        proyek.addMapLayer(lay, False)
+        simpul = grup.insertLayer(0, lay)
+        simpul.setItemVisibilityChecked(lap["id"] == utama or lap["gaya"]["jenis"] == "garis")
+        simpul.setExpanded(lap["id"] == utama)
+    return h, layer, gpkg
+
+
+class KeteranganHasil(QDialog):
+    def __init__(self, h, gpkg, induk=None):
+        super().__init__(induk)
+        self.setWindowTitle("Hasil SIK terbuka")
+        self.setMinimumSize(620, 440)
+        tata = QVBoxLayout(self)
+        ket = QLabel(f"{len(h['lapisan'])} lapisan ditambahkan. " + (f"Tersimpan di {gpkg}" if gpkg else "Lapisannya hanya ada di memori karena folder berkas tidak bisa ditulisi. Simpan sendiri sebelum menutup QGIS."))
+        ket.setWordWrap(True)
+        ket.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        tata.addWidget(ket)
+        self.teks = QTextEdit()
+        self.teks.setReadOnly(True)
+        self.teks.setPlainText(hs.keterangan(h))
+        tata.addWidget(self.teks)
+        tombol = QDialogButtonBox(QDialogButtonBox.Close)
+        tombol.button(QDialogButtonBox.Close).setText("Tutup")
+        tombol.rejected.connect(self.reject)
+        tata.addWidget(tombol)
+
+
+def jalankan(iface):
+    path, _ = QFileDialog.getOpenFileName(iface.mainWindow(), "Buka hasil dashboard SIK", "", f"Hasil dashboard SIK (*{hs.EKSTENSI});;Semua berkas (*)")
+    if not path:
+        return
+    QApplication.setOverrideCursor(Qt.WaitCursor)
+    try:
+        h, layer, gpkg = buka_hasil(path)
+    except (hs.BerkasSalah, OSError) as e:
+        QApplication.restoreOverrideCursor()
+        QMessageBox.warning(iface.mainWindow(), "Berkas tidak bisa dibuka", str(e))
+        return
+    except Exception:
+        QApplication.restoreOverrideCursor()
+        raise
+    QApplication.restoreOverrideCursor()
+    iface.setActiveLayer(layer[-1])
+    iface.zoomToActiveLayer()
+    KeteranganHasil(h, gpkg, iface.mainWindow()).exec_()

@@ -1,13 +1,15 @@
 [general]
 name=Raster to H3 Converter
-description=Convert raster data into Uber H3 hexagonal polygons with optimized chunked-vectorized engine. Makes hazard packages (majority class per cell) for the SIK dashboard. Supports multi-level hierarchy aggregation, GeoJSON/CSV export, PostgreSQL export, NoData-aware processing, dynamic time estimation, and automatic dependency handling.
-version=1.4
+description=Convert raster data into Uber H3 hexagonal polygons with optimized chunked-vectorized engine. Makes hazard packages (majority class per cell) for the SIK dashboard and opens its analysis results. Supports multi-level hierarchy aggregation, GeoJSON/CSV export, PostgreSQL export, NoData-aware processing, dynamic time estimation, and automatic dependency handling.
+version=1.5
 qgisMinimumVersion=3.0
 
 author=Dewa Putu Adikarma Mandala
 email=dputu56@gmail.com
 
 changelog=
+  v1.5 (2026-12-22):
+  - New menu "Buka Hasil SIK": opens a result file of the SIK dashboard as coloured layers in one GeoPackage
   v1.4 (2026-12-22):
   - New window "Paket Bahaya SIK (H3)": hazard raster to one small file for the SIK dashboard
   - Works with h3 version 4 as well as version 3 (v1.3 failed with version 4)

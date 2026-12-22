@@ -1,5 +1,5 @@
 """
-Raster to H3 Converter Plugin v1.4
+Raster to H3 Converter Plugin v1.5
 
 Deskripsi:
 Plugin QGIS untuk mengonversi data raster menjadi grid heksagonal Uber H3.
@@ -41,6 +41,7 @@ class RasterToH3Plugin:
         self.iface = iface
         self.action = None
         self.paket_action = None
+        self.hasil_action = None
         self.about_action = None
         self.total_pixels = None
         self.valid_pixels = None
@@ -55,6 +56,9 @@ class RasterToH3Plugin:
         self.paket_action = QAction(QIcon(self.icon_path), "Paket Bahaya SIK (H3)…", self.iface.mainWindow())
         self.paket_action.triggered.connect(self.run_paket)
         self.iface.addPluginToMenu("Raster to H3", self.paket_action)
+        self.hasil_action = QAction(QIcon(self.icon_path), "Buka Hasil SIK…", self.iface.mainWindow())
+        self.hasil_action.triggered.connect(self.run_hasil)
+        self.iface.addPluginToMenu("Raster to H3", self.hasil_action)
         self.about_action = QAction(QIcon(self.icon_path), "About Raster to H3", self.iface.mainWindow())
         self.about_action.triggered.connect(self.show_about_dialog)
         self.iface.addPluginToMenu("Raster to H3", self.about_action)
@@ -62,6 +66,7 @@ class RasterToH3Plugin:
     def unload(self):
         self.iface.removePluginMenu("Raster to H3", self.action)
         self.iface.removePluginMenu("Raster to H3", self.paket_action)
+        self.iface.removePluginMenu("Raster to H3", self.hasil_action)
         self.iface.removePluginMenu("Raster to H3", self.about_action)
 
     def run_paket(self):
@@ -69,10 +74,22 @@ class RasterToH3Plugin:
         try:
             from .paket_dialog import PaketDialog
         except ImportError as e:
-            QMessageBox.warning(None, "Library belum lengkap",
-                                f"{e}\n\nJalankan dulu menu \"Convert Raster to H3\": plugin akan menawarkan pemasangan library yang kurang.")
+            self._library_kurang(e)
             return
         PaketDialog(self.iface.mainWindow()).exec_()
+
+    def run_hasil(self):
+        """Opens a result file downloaded from the SIK dashboard as coloured layers."""
+        try:
+            from .hasil_layer import jalankan
+        except ImportError as e:
+            self._library_kurang(e)
+            return
+        jalankan(self.iface)
+
+    def _library_kurang(self, e):
+        QMessageBox.warning(self.iface.mainWindow(), "Library belum lengkap",
+                            f"{e}\n\nJalankan dulu menu \"Convert Raster to H3\": plugin akan menawarkan pemasangan library yang kurang.")
 
     def show_about_dialog(self):
         from qgis.PyQt.QtWidgets import QDialog, QVBoxLayout, QLabel, QDialogButtonBox

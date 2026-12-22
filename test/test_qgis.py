@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 AKAR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(AKAR, "test"))
 try:
-    from qgis.core import QgsApplication, QgsProject, QgsRasterLayer
+    from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsVectorLayer
     from qgis.PyQt.QtWidgets import QMainWindow, QMessageBox
     ADA = True
 except ImportError:
@@ -57,6 +57,7 @@ class Qgis(unittest.TestCase):
         p = muat().classFactory(i)
         p.initGui()
         self.assertIn("Paket Bahaya SIK (H3)…", i.menu)
+        self.assertIn("Buka Hasil SIK…", i.menu)
         p.unload()
         self.assertEqual(i.menu, [])
 
@@ -121,6 +122,39 @@ class Qgis(unittest.TestCase):
                 j.waitForFinished()
                 j.renderedImage().save(os.path.join(gambar, nama + ".png"))
         d.reject()
+
+
+    def test_buka_hasil(self):
+        """A file written by the dashboard's own code (server/test/prioritasQgis.test.mjs there) -> a GeoPackage with coloured layers."""
+        muat()
+        import shutil
+        from r2h3.hasil_layer import KeteranganHasil, buka_hasil
+        path = os.path.join(self.t.name, "contoh.sik-hasil.gz")
+        shutil.copy(os.path.join(AKAR, "test", "contoh.sik-hasil.gz"), path)
+        proyek = QgsProject()
+        h, layer, gpkg = buka_hasil(path, proyek)
+        self.assertEqual(gpkg, os.path.join(self.t.name, "contoh.gpkg"))
+        L = {lap["id"]: x for lap, x in zip(h["lapisan"], layer)}
+        for lap in h["lapisan"]:
+            self.assertEqual(L[lap["id"]].featureCount(), len(lap["isi"]), lap["id"])
+            self.assertTrue(all(f.geometry().isGeosValid() for f in L[lap["id"]].getFeatures()), lap["id"])
+        p = L["prioritas"]
+        self.assertEqual({k.value(): k.label() for k in p.renderer().categories()}.get("Tinggi"), "Prioritas tinggi")
+        self.assertEqual(len([f for f in p.getFeatures() if not isinstance(f["indeks"], float)]), 1)  # the cell without a PKD score stays empty
+        self.assertEqual(p.attributeDisplayName(p.fields().indexOf("kapasitas")), "Kapasitas (skor PKD, 0-1)")
+        self.assertIn("Sumber data:", p.metadata().abstract())
+        self.assertIn("bukan indeks risiko KRB resmi", p.metadata().abstract())
+        nyala = [n.name() for n in proyek.layerTreeRoot().findLayers() if n.itemVisibilityChecked()]
+        self.assertIn(p.name(), nyala)
+        self.assertNotIn(L["penduduk"].name(), nyala)
+        ulang = QgsVectorLayer(f"{gpkg}|layername=prioritas", "x", "ogr")
+        self.assertEqual(ulang.renderer().type(), "categorizedSymbol")  # the colours are in the file
+        self.assertTrue(buka_hasil(path, QgsProject())[2].endswith("contoh-2.gpkg"))
+        gambar = os.environ.get("GAMBAR")
+        if gambar:
+            d = KeteranganHasil(h, gpkg)
+            d.show()
+            d.grab().save(os.path.join(gambar, "plugin-hasil.png"))
 
 
 if __name__ == "__main__":

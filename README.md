@@ -2,7 +2,7 @@
 
 Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with an optimized engine, real-time logging, and multi-resolution hierarchy aggregation.
 
-![Version](https://img.shields.io/badge/version-1.4-blue)
+![Version](https://img.shields.io/badge/version-1.5-blue)
 ![QGIS](https://img.shields.io/badge/QGIS-3.x-green)
 ![Python](https://img.shields.io/badge/Python-3.x-yellow)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -29,6 +29,11 @@ Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with 
 - Each cell gets the class (Rendah / Sedang / Tinggi) that covers **most of it**; a tie goes to the higher class
 - Large cells where the class is uniform, small cells along class borders
 - Carries its source, date, class bounds and the SHA-256 of the raster
+
+### Results of the SIK Dashboard (v1.5)
+- Opens a result file (`.sik-hasil.gz`) of Analisis Detail or Analisis gabungan with the colours and legend of the dashboard
+- All layers go into **one GeoPackage** beside the file; sources, method and caveats are kept in the metadata of every layer
+- Nothing is sent or fetched: the plugin only reads the file you downloaded
 
 ### Hierarchy Builder
 - Aggregate child-level H3 hexagons up to any parent resolution
@@ -141,6 +146,17 @@ Good to know:
 - On smooth rasters the class areas barely change; on very noisy ones the majority rule can shift them by a few per cent. Check the two columns of hectares.
 - Thin gaps between large and small cells on the map are only in the drawing; no point falls between cells.
 
+### Opening Dashboard Results (SIK)
+1. In the dashboard, log in and open **Analisis Detail** or **Analisis gabungan**
+2. Open a download window (for example **Demografi Terdampak › Unduh** or **Kapasitas › PKD › Indeks prioritas › Unduh**) and choose **Hasil lengkap untuk QGIS**
+3. In QGIS: **Plugins › Raster to H3 › Buka Hasil SIK…** and choose the `.sik-hasil.gz` file
+4. A layer group appears, with the priority index (or the exposed population) switched on. Turn the other layers on as needed
+
+Good to know:
+- The GeoPackage is a normal file: it opens in other GIS software and keeps its colours in QGIS. An existing GeoPackage is never overwritten; the next one gets a number.
+- The priority index is **not** the official KRB risk index. It uses the PKD score of the desa as capacity, because the dashboard has no IKD or IKM.
+- Population figures are estimates from building footprints.
+
 ### Tests
 ```bash
 python -m unittest discover -s test
@@ -150,6 +166,9 @@ The tests that need QGIS are skipped when it is not installed.
 ---
 
 ## Changelog
+
+### v1.5 (2026-12-22)
+- New menu **Buka Hasil SIK…**: opens a result file of the SIK dashboard as coloured layers in one GeoPackage
 
 ### v1.4 (2026-12-22)
 - New window **Paket Bahaya SIK (H3)**: hazard raster to a package for the SIK dashboard
