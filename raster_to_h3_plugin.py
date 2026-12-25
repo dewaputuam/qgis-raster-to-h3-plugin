@@ -1,5 +1,5 @@
 """
-Raster to H3 Converter Plugin v1.8
+Raster to H3 Converter Plugin v1.9
 
 Deskripsi:
 Plugin QGIS untuk mengonversi data raster menjadi grid heksagonal Uber H3.

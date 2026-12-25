@@ -58,7 +58,7 @@ SUARA_PER_SEL = 12  # votes a finest cell should get on average
 K_MAKS = 16
 BLOK_SUARA = 3_000_000
 # class bounds of the 0-1 index in 1/10000 (dashboard classifyValue: < 0.3333 Rendah, < 0.6666 Sedang, else Tinggi)
-IDX_MIN = np.array([0, 0, 3333, 6666], dtype=np.int64)
+IDX_MIN = np.array([0, 1, 3333, 6666], dtype=np.int64)
 IDX_MAKS = np.array([0, 3332, 6665, 10000], dtype=np.int64)
 
 
@@ -69,10 +69,10 @@ class Dibatalkan(Exception):
 # ---------------- class rules ----------------
 
 def aturan_indeks():
-    """The raster already holds the 0-1 index of BNPB InaRISK."""
+    """The raster already holds the 0-1 index of BNPB InaRISK. 0 means no hazard there: outside the zone, not class Rendah."""
     return {
         "indeks": True, "arah": "naik", "nodata": [],
-        "tidakTerpapar": {"aktif": False, "nilai": 0, "inklusif": True},
+        "tidakTerpapar": {"aktif": True, "nilai": 0, "inklusif": True},
         "batas": [{"nilai": 0.3333, "inklusif": True}, {"nilai": 0.6666, "inklusif": True}],
     }
 
@@ -125,7 +125,7 @@ def kelas_dan_indeks(v, a, nodata=None):
         kls = np.zeros(v.shape, dtype=np.uint8)
         idx = np.zeros(v.shape, dtype=np.float64)
         if a["indeks"]:
-            sah &= (v >= -0.01) & (v <= 1.01)  # rasters exist whose NoData background is not tagged
+            sah &= (v > 0) & (v <= 1.01)  # rasters exist whose NoData background is not tagged; 0 = outside the zone
             kls[sah] = 1
             kls[sah & (v >= 0.3333)] = 2
             kls[sah & (v >= 0.6666)] = 3

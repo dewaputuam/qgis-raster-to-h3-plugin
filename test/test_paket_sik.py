@@ -50,7 +50,7 @@ def urai(sel, kls, res):
 class Kelas(unittest.TestCase):
     def test_indeks(self):
         k, i = ps.kelas_dan_indeks([0, 0.3332, 0.3333, 0.6665, 0.6666, 1, -9999, np.nan, 7], ps.aturan_indeks())
-        self.assertEqual(k.tolist(), [1, 1, 2, 2, 3, 3, 0, 0, 0])
+        self.assertEqual(k.tolist(), [0, 1, 2, 2, 3, 3, 0, 0, 0])  # 0 = outside the zone, like the dashboard
         self.assertEqual(i[5], 1)
 
     def test_batas_dan_arah(self):

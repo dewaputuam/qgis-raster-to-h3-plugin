@@ -2,7 +2,7 @@
 
 Convert raster data into **Uber H3 hexagonal grids** directly inside QGIS, with an optimized engine, real-time logging, and multi-resolution hierarchy aggregation.
 
-![Version](https://img.shields.io/badge/version-1.8-blue)
+![Version](https://img.shields.io/badge/version-1.9-blue)
 ![QGIS](https://img.shields.io/badge/QGIS-3.x-green)
 ![Python](https://img.shields.io/badge/Python-3.x-yellow)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -173,6 +173,9 @@ The tests that need QGIS are skipped when it is not installed.
 ---
 
 ## Changelog
+
+### v1.9 (2026-12-25)
+- Hazard packages of the 0-1 index of BNPB InaRISK: the value 0 is outside the hazard zone, no longer class Low (same rule as the dashboard)
 
 ### v1.8 (2026-12-22)
 - Fixed: a hazard package named "1.4" as the version that made it; it now names the installed version
